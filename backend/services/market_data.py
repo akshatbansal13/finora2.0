@@ -1,495 +1,294 @@
-import json
+import math
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from functools import wraps
+from typing import Any, Dict, List
+
 import yfinance as yf
-import redis
-from typing import Dict, Any, List, Optional
-from backend.config import settings
-from fastapi import HTTPException
+
+from backend.errors import AppError, NotFound, Unavailable
+from backend.services import cache
+
+DAY = 86400
+TICKER = re.compile(r"[A-Z0-9.^=&-]{1,20}")
+# Yahoo quotes some exchanges in a hundredth of the main currency.
+SUBUNITS = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+INDICES = {
+    "us": {"^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^DJI": "Dow Jones"},
+    "in": {"^NSEI": "Nifty 50", "^BSESN": "Sensex", "^NSEBANK": "Bank Nifty"},
+}
+
+
+def clean_ticker(ticker: str) -> str:
+    ticker = ticker.strip().upper()
+    if not TICKER.fullmatch(ticker):
+        raise AppError("That is not a valid ticker symbol.")
+    return ticker
+
+
+def _number(value: Any) -> float | None:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def cached(name: str, ttl: int):
+    """Cache a service method by its arguments and turn provider failures into readable errors."""
+    def decorate(method):
+        @wraps(method)
+        def wrapper(self, *args, **kwargs):
+            key = ":".join([name, *map(str, args), *(f"{k}={v}" for k, v in sorted(kwargs.items()))])
+            value = cache.get(key)
+            if value is None:
+                try:
+                    value = method(self, *args, **kwargs)
+                except AppError:
+                    raise
+                except Exception as e:
+                    print(f"{key} failed: {e!r}")
+                    raise Unavailable("The market data provider did not respond. Try again shortly.") from e
+                cache.put(key, value, ttl)
+            return value
+        return wrapper
+    return decorate
+
 
 class MarketDataService:
-    def __init__(self):
-        try:
-            self.redis = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
-        except Exception as e:
-            self.redis = None
-            print(f"Failed to connect to Redis: {e}")
+    @cached("fx", 3600)
+    def get_usd_rate(self, currency: str) -> float:
+        """Dollars per one unit of `currency`. Raises rather than guessing, since a wrong rate misprices trades."""
+        main = SUBUNITS.get(currency, currency)
+        rate = 1.0
+        if main != "USD":
+            history = yf.Ticker(f"{main}USD=X").history(period="5d")["Close"].dropna()
+            if history.empty:
+                raise Unavailable(f"No exchange rate available for {main}.")
+            rate = float(history.iloc[-1])
+        return rate / 100 if currency in SUBUNITS else rate
 
-    def _get_cache(self, key: str) -> Optional[Any]:
-        if self.redis:
-            try:
-                data = self.redis.get(key)
-                if data:
-                    return json.loads(data)
-            except Exception:
-                pass
-        return None
-
-    def _set_cache(self, key: str, data: Any, ttl: int):
-        if self.redis:
-            try:
-                self.redis.setex(key, ttl, json.dumps(data))
-            except Exception:
-                pass
-
+    @cached("profile:v2", DAY)
     def get_company_profile(self, ticker: str) -> Dict[str, Any]:
-        cache_key = f"profile:{ticker}"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
-
-        try:
-            info = yf.Ticker(ticker).info
-            if not info or 'shortName' not in info:
-                raise ValueError("Invalid ticker or no data found")
-
-            profile = {
-                "company_name": info.get("shortName") or info.get("longName"),
-                "ticker": ticker.upper(),
-                "sector": info.get("sector"),
-                "industry": info.get("industry"),
-                "website": info.get("website"),
-                "description": info.get("longBusinessSummary"),
-                "employees": info.get("fullTimeEmployees"),
-                "market_cap": info.get("marketCap"),
-                "country": info.get("country"),
-                "currency": info.get("currency"),
-                "exchange": info.get("exchange")
-            }
-            # 24 hours = 86400 seconds
-            self._set_cache(cache_key, profile, 86400)
-            return profile
-        except Exception as e:
-            raise HTTPException(status_code=404, detail=f"Failed to fetch profile: {str(e)}")
-
-    def get_stock_price(self, ticker: str) -> Dict[str, Any]:
-        cache_key = f"price:v4:{ticker}"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
-
-        try:
-            t = yf.Ticker(ticker)
-            history = t.history(period="5d")
-            
-            if history.empty:
-                raise ValueError("No price data available")
-
-            latest = history.iloc[-1]
-            
-            raw_current = float(latest.get("Close", 0))
-            raw_open = float(latest.get("Open", 0))
-            raw_high = float(latest.get("High", 0))
-            raw_low = float(latest.get("Low", 0))
-            volume = float(latest.get("Volume", 0))
-            
-            if len(history) > 1:
-                raw_prev_close = float(history.iloc[-2].get("Close", raw_open))
-            else:
-                raw_prev_close = raw_open
-            
-            # Use fast_info to get currency quickly without the heavy .info call
-            currency = "USD"
-            try:
-                currency = getattr(t, "fast_info", {}).get("currency", "USD")
-            except Exception:
-                pass
-            
-            exchange_rate = 1.0
-            if currency and currency.upper() != "USD":
-                try:
-                    fx = yf.Ticker(f"{currency.upper()}USD=X")
-                    fx_history = fx.history(period="1d")
-                    if not fx_history.empty:
-                        exchange_rate = float(fx_history.iloc[-1]["Close"])
-                except Exception:
-                    pass
-            
-            day_change_pct = 0.0
-            if raw_current and raw_prev_close:
-                day_change_pct = ((raw_current - raw_prev_close) / raw_prev_close) * 100
-            
-            price_data = {
-                "current_price": raw_current * exchange_rate,
-                "open": raw_open * exchange_rate,
-                "previous_close": raw_prev_close * exchange_rate,
-                "day_high": raw_high * exchange_rate,
-                "day_low": raw_low * exchange_rate,
-                "day_change_pct": day_change_pct,
-                "volume": volume,
-                "market_state": "OPEN",
-                "native_price": raw_current,
-                "native_currency": currency,
-                "exchange_rate": exchange_rate
-            }
-            # 15 minutes = 900 seconds
-            self._set_cache(cache_key, price_data, 900)
-            return price_data
-        except Exception as e:
-            raise HTTPException(status_code=404, detail=f"Failed to fetch price: {str(e)}")
-
-    def get_historical_data(self, ticker: str, period: str = "1mo", interval: str = "1d") -> List[Dict[str, Any]]:
-        cache_key = f"history:v2:{ticker}:{period}:{interval}"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
-
-        try:
-            t = yf.Ticker(ticker)
-            history = t.history(period=period, interval=interval)
-            if history.empty:
-                raise ValueError("No historical data available")
-
-            currency = t.info.get("currency", "USD") if hasattr(t, 'info') else "USD"
-            exchange_rate = 1.0
-            
-            if currency and currency.upper() != "USD":
-                try:
-                    fx = yf.Ticker(f"{currency.upper()}USD=X")
-                    fx_history = fx.history(period="1d")
-                    if not fx_history.empty:
-                        exchange_rate = fx_history.iloc[-1]["Close"]
-                except Exception:
-                    pass
-
-            # Convert to list of dicts
-            result = []
-            for date, row in history.iterrows():
-                result.append({
-                    "date": date.strftime("%Y-%m-%d"),
-                    "open": row["Open"] * exchange_rate if row.get("Open") else None,
-                    "high": row["High"] * exchange_rate if row.get("High") else None,
-                    "low": row["Low"] * exchange_rate if row.get("Low") else None,
-                    "close": row["Close"] * exchange_rate if row.get("Close") else None,
-                    "volume": row["Volume"]
-                })
-            
-            # 15 minutes = 900 seconds
-            self._set_cache(cache_key, result, 900)
-            return result
-        except Exception as e:
-            raise HTTPException(status_code=404, detail=f"Failed to fetch history: {str(e)}")
-
-    def get_financial_statements(self, ticker: str) -> Dict[str, Any]:
-        cache_key = f"financials:{ticker}"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
-
-        try:
-            t = yf.Ticker(ticker)
-            income_stmt = t.income_stmt.to_dict() if not t.income_stmt.empty else {}
-            balance_sheet = t.balance_sheet.to_dict() if not t.balance_sheet.empty else {}
-            cash_flow = t.cashflow.to_dict() if not t.cashflow.empty else {}
-
-            # Convert pandas timestamps in dict keys to strings
-            def clean_keys(d):
-                cleaned = {}
-                for k, v in d.items():
-                    key_str = k.strftime("%Y-%m-%d") if hasattr(k, "strftime") else str(k)
-                    cleaned[key_str] = {sk: sv for sk, sv in v.items() if str(sv) != 'nan'}
-                return cleaned
-
-            financials = {
-                "income_statement": clean_keys(income_stmt),
-                "balance_sheet": clean_keys(balance_sheet),
-                "cash_flow": clean_keys(cash_flow)
-            }
-            # 24 hours = 86400 seconds
-            self._set_cache(cache_key, financials, 86400)
-            return financials
-        except Exception as e:
-            raise HTTPException(status_code=404, detail=f"Failed to fetch financials: {str(e)}")
-
-    def get_key_statistics(self, ticker: str) -> Dict[str, Any]:
-        cache_key = f"statistics:{ticker}"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
-
-        try:
-            t = yf.Ticker(ticker)
-            info = t.info
-            
-            currency = info.get("currency", "USD")
-            exchange_rate = 1.0
-            
-            if currency and currency.upper() != "USD":
-                try:
-                    fx = yf.Ticker(f"{currency.upper()}USD=X")
-                    fx_history = fx.history(period="1d")
-                    if not fx_history.empty:
-                        exchange_rate = fx_history.iloc[-1]["Close"]
-                except Exception:
-                    pass
-
-            def cvt(val):
-                return val * exchange_rate if val is not None else None
-
-            stats = {
-                "pe_ratio": info.get("trailingPE"),
-                "forward_pe": info.get("forwardPE"),
-                "eps": cvt(info.get("trailingEps")),
-                "dividend_yield": info.get("dividendYield"),
-                "beta": info.get("beta"),
-                "book_value": cvt(info.get("bookValue")),
-                "price_to_book": info.get("priceToBook"),
-                "52_week_high": cvt(info.get("fiftyTwoWeekHigh")),
-                "52_week_low": cvt(info.get("fiftyTwoWeekLow")),
-                "shares_outstanding": info.get("sharesOutstanding")
-            }
-            # 24 hours = 86400 seconds
-            self._set_cache(cache_key, stats, 86400)
-            return stats
-        except Exception as e:
-            raise HTTPException(status_code=404, detail=f"Failed to fetch statistics: {str(e)}")
-
-    def get_company_news(self, ticker: str) -> List[Dict[str, Any]]:
-        cache_key = f"news:{ticker}"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
-
-        try:
-            # yfinance provides a `.news` property which uses Yahoo Finance
-            news_items = yf.Ticker(ticker).news
-            
-            result = []
-            for item in news_items[:10]:
-                import datetime
-                pub_date = datetime.datetime.fromtimestamp(item.get("providerPublishTime", 0)).strftime("%Y-%m-%d %H:%M:%S")
-                
-                result.append({
-                    "title": item.get("title"),
-                    "description": item.get("summary", "No description available."),
-                    "source": item.get("publisher"),
-                    "published_date": pub_date,
-                    "url": item.get("link")
-                })
-
-            # 30 minutes = 1800 seconds
-            self._set_cache(cache_key, result, 1800)
-            return result
-        except Exception as e:
-            raise HTTPException(status_code=404, detail=f"Failed to fetch news: {str(e)}")
-
-    def get_upcoming_events(self, ticker: str) -> Dict[str, Any]:
-        cache_key = f"events:{ticker}"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
-
-        try:
-            t = yf.Ticker(ticker)
-            calendar = t.calendar
-            events = {}
-            if calendar is not None and not calendar.empty:
-                # Convert the calendar DataFrame to a dict
-                for col in calendar.columns:
-                    val = calendar[col].iloc[0]
-                    # Handle pandas timestamps and NAs
-                    if hasattr(val, "strftime"):
-                        val = val.strftime("%Y-%m-%d")
-                    events[col] = str(val)
-            
-            self._set_cache(cache_key, events, 86400)
-            return events
-        except Exception:
-            return {}
-
-    def get_complete_analysis_data(self, ticker: str) -> Dict[str, Any]:
-        """Aggregate all market data for the complete API payload."""
-        price_data = self.get_stock_price(ticker)
+        info = yf.Ticker(ticker).info
+        if not info or not (info.get("shortName") or info.get("longName")):
+            raise NotFound(f"No company found for {ticker}.")
         return {
-            "ticker": ticker.upper(),
-            "current_price": price_data.get("current_price"),
-            "profile": self.get_company_profile(ticker),
-            "price": price_data,
-            "statistics": self.get_key_statistics(ticker),
-            "financials": self.get_financial_statements(ticker),
-            "history": self.get_historical_data(ticker),
-            "news": self.get_company_news(ticker),
-            "upcoming_events": self.get_upcoming_events(ticker)
+            "company_name": info.get("longName") or info.get("shortName"),
+            "ticker": ticker,
+            "sector": info.get("sector"),
+            "industry": info.get("industry"),
+            "website": info.get("website"),
+            "description": info.get("longBusinessSummary"),
+            "employees": info.get("fullTimeEmployees"),
+            "market_cap": info.get("marketCap"),
+            "country": info.get("country"),
+            "currency": info.get("currency"),
+            "exchange": info.get("exchange"),
         }
 
-    def get_news_hub_data(self) -> Dict[str, Any]:
-        """Fetches market news, true gainers/losers, and generates Groq sentiment."""
-        cache_key = "news_hub_data_v7"
-        cached = self._get_cache(cache_key)
-        if cached:
-            return cached
+    @cached("price:v5", 60)
+    def get_stock_price(self, ticker: str) -> Dict[str, Any]:
+        """Latest price in US dollars, with the native price alongside."""
+        t = yf.Ticker(ticker)
+        history = t.history(period="5d").dropna(subset=["Close"])
+        if history.empty:
+            raise NotFound(f"No price data found for {ticker}.")
+        meta = t.history_metadata or {}
+        currency = meta.get("currency")
+        if not currency:
+            raise Unavailable(f"No currency reported for {ticker}.")
+        rate = self.get_usd_rate(currency)
+        session = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
+        now = time.time()
+        start, end = (x.timestamp() if hasattr(x, "timestamp") else x for x in (session.get("start"), session.get("end")))
 
-        try:
-            import pandas as pd
-            # 1. Fetch Indian Top Gainers and Losers via yfinance directly
-            indian_tickers = [
-                'RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'ICICIBANK.NS', 
-                'SBI.NS', 'BAJFINANCE.NS', 'ITC.NS', 'LT.NS', 'KOTAKBANK.NS',
-                'AXISBANK.NS', 'HINDUNILVR.NS', 'ASIANPAINT.NS', 'MARUTI.NS', 'SUNPHARMA.NS'
-            ]
-            
-            gainers = []
-            losers = []
+        latest = history.iloc[-1]
+        close = float(latest["Close"])
+        previous = float(history.iloc[-2]["Close"]) if len(history) > 1 else float(latest["Open"])
+        return {
+            "current_price": close * rate,
+            "open": float(latest["Open"]) * rate,
+            "previous_close": previous * rate,
+            "day_high": float(latest["High"]) * rate,
+            "day_low": float(latest["Low"]) * rate,
+            "day_change_pct": (close / previous - 1) * 100 if previous else 0.0,
+            "volume": float(latest["Volume"]),
+            "market_state": ("OPEN" if start <= now <= end else "CLOSED") if start and end else None,
+            "native_price": close,
+            "native_currency": currency,
+            "exchange_rate": rate,
+            "as_of": datetime.now(timezone.utc).isoformat(),
+        }
+
+    def get_prices(self, tickers: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Latest price for each ticker, leaving out any that cannot be fetched."""
+        def fetch(ticker):
             try:
-                data = yf.download(indian_tickers, period='2d', progress=False, auto_adjust=True)
-                if not data.empty:
-                    # Handle both MultiIndex (multi-ticker) and flat (single-ticker) columns
-                    if isinstance(data.columns, pd.MultiIndex):
-                        closes = data['Close']
-                    elif 'Close' in data.columns:
-                        closes = data[['Close']]
-                    else:
-                        closes = pd.DataFrame()
+                return ticker, self.get_stock_price(ticker)
+            except AppError:
+                return ticker, None
 
-                    if not closes.empty and len(closes) >= 2:
-                        prev_close = closes.iloc[-2]
-                        curr_close = closes.iloc[-1]
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            return {ticker: price for ticker, price in executor.map(fetch, set(tickers)) if price}
 
-                        performance = []
-                        for ticker in indian_tickers:
-                            try:
-                                prev = prev_close[ticker]
-                                curr = curr_close[ticker]
-                                if pd.notna(prev) and pd.notna(curr) and float(prev) > 0:
-                                    pct = ((float(curr) - float(prev)) / float(prev)) * 100
-                                    performance.append({
-                                        "ticker": ticker.replace('.NS', ''),
-                                        "name": ticker.replace('.NS', ''),
-                                        "price": round(float(curr), 2),
-                                        "change_percent": round(float(pct), 2)
-                                    })
-                            except (KeyError, TypeError, ValueError):
-                                continue
-
-                        performance.sort(key=lambda x: x["change_percent"], reverse=True)
-                        gainers = performance[:5]
-                        losers = sorted(performance, key=lambda x: x["change_percent"])[:5]
-            except Exception as e:
-                print(f"Yfinance screener error: {e}")
-
-            # Fallback if screener is empty
-            if not gainers:
-                gainers = [{"ticker": "RELIANCE", "name": "Reliance Ind.", "price": 2900.53, "change_percent": 1.23}]
-            if not losers:
-                losers = [{"ticker": "TCS", "name": "TCS Ltd.", "price": 3950.22, "change_percent": -1.12}]
-
-            # 2. Fetch General Market News (using SPY as proxy)
-            try:
-                market_news_raw = yf.Ticker("SPY").news
-            except Exception:
-                market_news_raw = []
-                
-            news_items = []
-            for item in market_news_raw[:12]:
-                try:
-                    # Try nested content object first (newer yfinance >=0.2.x)
-                    content = item.get("content", {}) or {}
-                    title = content.get("title") or item.get("title", "")
-                    if not title:
-                        continue
-
-                    import datetime
-                    # Date: try nested pubDate string, then flat providerPublishTime int
-                    pub_date_raw = content.get("pubDate") or item.get("providerPublishTime", 0)
-                    try:
-                        if isinstance(pub_date_raw, str) and pub_date_raw:
-                            pub_date = pub_date_raw
-                        elif isinstance(pub_date_raw, (int, float)) and pub_date_raw > 0:
-                            pub_date = datetime.datetime.fromtimestamp(pub_date_raw).strftime("%Y-%m-%d %H:%M")
-                        else:
-                            pub_date = "Recent"
-                    except Exception:
-                        pub_date = "Recent"
-
-                    # URL
-                    canonical = content.get("canonicalUrl") or {}
-                    url = (canonical.get("url") if isinstance(canonical, dict) else "") or item.get("link", "")
-
-                    # Source
-                    provider = content.get("provider") or {}
-                    source = (provider.get("displayName") if isinstance(provider, dict) else "") or item.get("publisher", "Yahoo Finance")
-
-                    # Summary / description
-                    description = content.get("summary", "") or item.get("summary", "")
-
-                    # Thumbnail
-                    thumbnail_url = ""
-                    thumbnail = content.get("thumbnail") or item.get("thumbnail")
-                    if isinstance(thumbnail, dict):
-                        resolutions = thumbnail.get("resolutions", [])
-                        if resolutions:
-                            thumbnail_url = resolutions[-1].get("url", "") if len(resolutions) > 1 else resolutions[0].get("url", "")
-                        else:
-                            thumbnail_url = thumbnail.get("originalUrl", "")
-
-                    news_items.append({
-                        "title": title,
-                        "description": description,
-                        "source": source,
-                        "published_date": pub_date,
-                        "url": url,
-                        "thumbnail": thumbnail_url
-                    })
-                except Exception as item_err:
-                    print(f"Error parsing news item: {item_err}")
-                    continue
-
-            # 3. Generate Summary using Groq
-            from langchain_groq import ChatGroq
-            from backend.config import settings
-            import os
-            from dotenv import load_dotenv
-            
-            # Load from actual .env path to ensure fresh read
-            env_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), '.env')
-            load_dotenv(dotenv_path=env_path) 
-            
-            groq_key = os.environ.get("GROQ_API_KEY") or settings.GROQ_API_KEY
-            
-            summary = "AI Market Summary is currently unavailable."
-            sentiment = "NEUTRAL"
-            if groq_key and news_items:
-                try:
-                    llm = ChatGroq(temperature=0.2, groq_api_key=groq_key, model_name="llama-3.3-70b-versatile")
-                    news_text = "\n".join([f"- {n['title']}: {n['description']}" for n in news_items[:5]])
-                    prompt = f"Analyze these financial news headlines and summarize them into a 3-sentence market sentiment report. You must format your exact response like this: SENTIMENT|SUMMARY\nWhere SENTIMENT is strictly one of [BULLISH, BEARISH, NEUTRAL]. Do not include any conversational filler, introductory phrases (like 'Here is a summary'), or greetings. Output only the requested format.\n\nNews:\n{news_text}"
-                    response = llm.invoke(prompt)
-                    output = response.content
-                    if "|" in output:
-                        parts = output.split("|", 1)
-                        sentiment = parts[0].strip().upper()
-                        summary = parts[1].strip()
-                    else:
-                        summary = output.strip()
-                        
-                    # Cleanup common conversational fillers if the LLM ignores the instruction
-                    filler_prefixes = [
-                        "Here's a 3-sentence daily market sentiment report:",
-                        "Here is a 3-sentence daily market sentiment report:",
-                        "Here is a summary:",
-                        "Here's a summary:"
-                    ]
-                    for filler in filler_prefixes:
-                        if summary.startswith(filler):
-                            summary = summary[len(filler):].strip()
-                            # Remove leading quotes if they exist after stripping
-                            if summary.startswith('"') and summary.endswith('"'):
-                                summary = summary[1:-1].strip()
-
-                except Exception as e:
-                    print(f"Groq API error: {e}")
-                    summary = f"Groq Error: {str(e)}"
-
-            data = {
-                "gainers": gainers,
-                "losers": losers,
-                "news": news_items,
-                "summary": summary,
-                "sentiment": sentiment
+    @cached("history:v3", 900)
+    def get_historical_data(self, ticker: str, period: str = "1mo", interval: str = "1d", native: bool = False) -> List[Dict[str, Any]]:
+        t = yf.Ticker(ticker)
+        history = t.history(period=period, interval=interval).dropna(subset=["Close"])
+        if history.empty:
+            raise NotFound(f"No price history found for {ticker}.")
+        # shortcut: past prices use today's exchange rate, fetch the rate's own history if currency moves matter
+        rate = 1.0 if native else self.get_usd_rate((t.history_metadata or {}).get("currency") or "USD")
+        intraday = not interval.endswith(("d", "wk", "mo"))
+        return [
+            {
+                "date": date.isoformat() if intraday else date.strftime("%Y-%m-%d"),
+                **{name.lower(): float(row[name]) * rate for name in ("Open", "High", "Low", "Close")},
+                "volume": _number(row["Volume"]) or 0,
             }
-            
-            # Bump cache key to force refresh
-            self._set_cache("news_hub_data_v7", data, 900)
-            return data
-            
-        except Exception as e:
-            print(f"Failed to fetch news hub data: {e}")
-            raise HTTPException(status_code=500, detail=f"Failed to fetch news hub data: {str(e)}")
+            for date, row in history.iterrows()
+        ]
+
+    @cached("financials:v2", DAY)
+    def get_financial_statements(self, ticker: str) -> Dict[str, Any]:
+        """Annual statements keyed by period end, in the company's reporting currency."""
+        t = yf.Ticker(ticker)
+
+        def clean(frame):
+            return {
+                period.strftime("%Y-%m-%d"): {k: v for k, raw in column.items() if (v := _number(raw)) is not None}
+                for period, column in frame.to_dict().items()
+            }
+
+        statements = {
+            "income_statement": clean(t.income_stmt),
+            "balance_sheet": clean(t.balance_sheet),
+            "cash_flow": clean(t.cashflow),
+        }
+        if not any(statements.values()):
+            raise NotFound(f"No financial statements found for {ticker}.")
+        return {**statements, "currency": t.info.get("financialCurrency")}
+
+    @cached("statistics:v2", DAY)
+    def get_key_statistics(self, ticker: str) -> Dict[str, Any]:
+        info = yf.Ticker(ticker).info
+        rate = self.get_usd_rate(info.get("currency") or "USD")
+
+        def usd(field):
+            value = _number(info.get(field))
+            return value * rate if value is not None else None
+
+        return {
+            "pe_ratio": _number(info.get("trailingPE")),
+            "forward_pe": _number(info.get("forwardPE")),
+            "eps": usd("trailingEps"),
+            "dividend_yield": _number(info.get("dividendYield")),
+            "beta": _number(info.get("beta")),
+            "book_value": usd("bookValue"),
+            "price_to_book": _number(info.get("priceToBook")),
+            "52_week_high": usd("fiftyTwoWeekHigh"),
+            "52_week_low": usd("fiftyTwoWeekLow"),
+            "shares_outstanding": _number(info.get("sharesOutstanding")),
+        }
+
+    @cached("news:v2", 1800)
+    def get_company_news(self, ticker: str) -> List[Dict[str, Any]]:
+        return [n for item in (yf.Ticker(ticker).news or [])[:10] if (n := parse_news(item))]
+
+    @cached("events:v2", DAY)
+    def get_upcoming_events(self, ticker: str) -> Dict[str, str]:
+        calendar = yf.Ticker(ticker).calendar or {}
+        return {
+            name: ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
+            for name, value in calendar.items() if value not in (None, [], ())
+        }
+
+    def get_complete_analysis_data(self, ticker: str) -> Dict[str, Any]:
+        """Everything known about a company. A source that fails is listed in `missing` instead of failing the rest."""
+        sources = {
+            "price": self.get_stock_price,
+            "profile": self.get_company_profile,
+            "statistics": self.get_key_statistics,
+            "financials": self.get_financial_statements,
+            "history": lambda t: self.get_historical_data(t, "1y", "1d", native=True),
+            "news": self.get_company_news,
+            "upcoming_events": self.get_upcoming_events,
+        }
+        data: Dict[str, Any] = {"ticker": ticker, "missing": []}
+        with ThreadPoolExecutor(max_workers=len(sources)) as executor:
+            futures = {name: executor.submit(fetch, ticker) for name, fetch in sources.items()}
+        for name, future in futures.items():
+            try:
+                data[name] = future.result()
+            except AppError:
+                data[name] = None
+                data["missing"].append(name)
+        if data["price"] is None and data["financials"] is None:
+            raise NotFound(f"No market data found for {ticker}. Check the symbol.")
+        return data
+
+    @cached("search", DAY)
+    def search(self, query: str) -> List[Dict[str, Any]]:
+        quotes = yf.Search(query, max_results=8, news_count=0).quotes
+        return [
+            {"ticker": q["symbol"], "name": q.get("longname") or q.get("shortname") or q["symbol"], "exchange": q.get("exchDisp")}
+            for q in quotes if q.get("symbol") and q.get("quoteType") in ("EQUITY", "ETF", "INDEX")
+        ]
+
+    @cached("movers", 300)
+    def get_movers(self, region: str) -> Dict[str, Any]:
+        """Biggest risers and fallers among larger companies, in the market's own currency."""
+        query = yf.EquityQuery("and", [
+            yf.EquityQuery("eq", ["region", region]),
+            yf.EquityQuery("gte", ["intradaymarketcap", 10_000_000_000 if region == "us" else 500_000_000_000]),
+            yf.EquityQuery("gt", ["dayvolume", 100_000]),
+            yf.EquityQuery("is-in", ["exchange", "NMS", "NYQ"]) if region == "us" else yf.EquityQuery("eq", ["exchange", "NSI"]),  # skips thinly traded OTC shares
+        ])
+
+        def screen(ascending):
+            quotes = yf.screen(query, sortField="percentchange", sortAsc=ascending, size=6)["quotes"]
+            return [
+                {
+                    "ticker": q["symbol"],
+                    "name": q.get("longName") or q.get("shortName") or q["symbol"],
+                    "price": q["regularMarketPrice"],
+                    "currency": q.get("currency"),
+                    "change_percent": q["regularMarketChangePercent"],
+                }
+                for q in quotes
+            ]
+
+        indices = self.get_prices(list(INDICES[region]))
+        return {
+            "gainers": screen(False),
+            "losers": screen(True),
+            "indices": [
+                {"ticker": t, "name": name, "price": indices[t]["native_price"], "change_percent": indices[t]["day_change_pct"]}
+                for t, name in INDICES[region].items() if t in indices
+            ],
+        }
+
+
+def parse_news(item: Dict[str, Any]) -> Dict[str, Any] | None:
+    """Yahoo nests each story under `content`; older responses were flat."""
+    story = item.get("content") or item
+    title = story.get("title")
+    if not title:
+        return None
+    published = story.get("pubDate") or item.get("providerPublishTime")
+    if isinstance(published, (int, float)):
+        published = datetime.fromtimestamp(published, timezone.utc).isoformat()
+    url = (story.get("canonicalUrl") or {}).get("url") or item.get("link") or ""
+    return {
+        "title": title,
+        "description": story.get("summary") or "",
+        "source": (story.get("provider") or {}).get("displayName") or item.get("publisher"),
+        "published_date": published,
+        "url": url if url.startswith("https://") else None,
+    }
+
+
+market_data = MarketDataService()

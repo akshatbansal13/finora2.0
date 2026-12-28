@@ -8,7 +8,7 @@ class PortfolioBase(BaseModel):
     description: Optional[str] = None
 
 class PortfolioCreate(PortfolioBase):
-    initial_balance: float = Field(default=100000.0, gt=0)
+    initial_balance: float = Field(default=100000.0, gt=0, le=1e12, allow_inf_nan=False)
 
 class PortfolioUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)

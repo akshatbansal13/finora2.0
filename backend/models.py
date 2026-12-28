@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional
-from sqlalchemy import String, Float, DateTime, ForeignKey, Boolean, Text
+from sqlalchemy import String, Float, DateTime, ForeignKey, Boolean, Text, JSON, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -60,6 +60,7 @@ class UploadedDocument(Base):
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     filename: Mapped[str] = mapped_column(String(255))
     company: Mapped[str] = mapped_column(String(255), index=True)
+    ticker: Mapped[Optional[str]] = mapped_column(String(20), index=True, nullable=True)
     report_type: Mapped[str] = mapped_column(String(100))
     upload_date: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     file_path: Mapped[str] = mapped_column(String(500))
@@ -73,4 +74,30 @@ class GeneratedReport(Base):
     company: Mapped[str] = mapped_column(String(255), index=True)
     recommendation: Mapped[str] = mapped_column(Text) # e.g., Strong Buy, Hold, Sell
     report_content: Mapped[str] = mapped_column(Text)
+    confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True) # citations, warnings, bull and bear cases
     generated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class DocumentFact(Base):
+    """One cell of a financial table, so figures can be compared without an LLM."""
+    __tablename__ = "document_facts"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("uploaded_documents.id", ondelete="CASCADE"), index=True)
+    company: Mapped[str] = mapped_column(String(255))
+    table_title: Mapped[str] = mapped_column(String(300))
+    label: Mapped[str] = mapped_column(String(300), index=True)
+    period: Mapped[str] = mapped_column(String(20))
+    value: Mapped[float] = mapped_column(Float)
+    page: Mapped[int] = mapped_column(Integer)
+
+
+class WatchlistItem(Base):
+    __tablename__ = "watchlist_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    ticker: Mapped[str] = mapped_column(String(20), unique=True)
+    alert_above: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    alert_below: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))

@@ -1,97 +1,135 @@
 import re
-import fitz  # PyMuPDF
+import uuid
 from pathlib import Path
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sqlalchemy.orm import Session
-from backend.models import UploadedDocument
-from backend.rag.embeddings import create_collection, generate_embeddings, store_embeddings
 
-def ingest_pdf(file_bytes: bytes, filename: str, company: str, report_type: str, db: Session):
+import fitz
+from sqlalchemy.orm import Session
+
+from backend.errors import AppError
+from backend.models import DocumentFact, UploadedDocument
+from backend.rag.embeddings import delete_vectors, store
+from backend.rag.tables import Table, find_tables, to_number
+
+REPORTS = Path(__file__).parents[1] / "data" / "reports"
+SECTION = re.compile(r"(?:PART\s+[IVX]+|item\s+\d+[A-C]?)\b\.?.{0,100}", re.I)
+CHUNK_CHARS = 900
+ROWS_PER_CHUNK = 5
+
+
+def split_text(text: str) -> list[str]:
+    """Pack whole sentences into chunks, repeating the last one so a fact is never cut from its context."""
+    sentences = [s for p in re.split(r"\n\s*\n", text) for s in re.split(r"(?<=[.!?])\s+(?=[A-Z(\"“])", " ".join(p.split())) if s]
+    # A run with no sentence breaks, such as a list, still has to fit.
+    pieces = [s[i:i + CHUNK_CHARS] for s in sentences for i in range(0, len(s), CHUNK_CHARS)]
+    chunks: list[str] = []
+    current: list[str] = []
+    for piece in pieces:
+        if current and sum(map(len, current)) + len(piece) > CHUNK_CHARS:
+            chunks.append(" ".join(current))
+            current = current[-1:] if len(current[-1]) < CHUNK_CHARS // 4 else []
+        current.append(piece)
+    return chunks + ([" ".join(current)] if current else [])
+
+
+def _markdown(table: Table) -> str:
+    lines = [["Line item", *table.columns], ["---"] * (len(table.columns) + 1), *([label, *values] for label, values in table.rows)]
+    return "\n".join(f"| {' | '.join(line)} |" for line in lines)
+
+
+def read_pdf(document: fitz.Document, company: str, report_type: str) -> tuple[list[dict], list[dict]]:
+    """Return search chunks and table facts.
+
+    Numbers make tables hard to search, so a table is found by its title, years and row labels.
+    The answer is then read from `text`, which always holds the complete table.
     """
-    Handles the full ingestion pipeline:
-    1. Saves the PDF file.
-    2. Creates a database record.
-    3. Extracts text using PyMuPDF and cleans it.
-    4. Chunks text using RecursiveCharacterTextSplitter.
-    5. Generates embeddings and stores them in Qdrant.
-    6. Updates database record to processed.
-    """
-    # 1. Save file to backend/data/reports/
-    reports_dir = Path("backend/data/reports")
-    reports_dir.mkdir(parents=True, exist_ok=True)
-    
-    file_path = reports_dir / filename
-    with open(file_path, "wb") as f:
-        f.write(file_bytes)
-        
-    # 2. Create initial DB record
-    db_doc = UploadedDocument(
-        filename=filename,
-        company=company,
-        report_type=report_type,
-        file_path=str(file_path),
-        processed=False
-    )
-    db.add(db_doc)
+    chunks, facts, section = [], [], ""
+    for number, page in enumerate(document, 1):
+        tables = find_tables(page)
+        prose = []
+        for block in page.get_text("blocks"):
+            text = block[4].strip()
+            if block[6] != 0 or not text:
+                continue
+            if SECTION.fullmatch(heading := " ".join(text.split())):
+                section = heading
+            if not any(fitz.Rect(block[:4]).intersects(t.box) for t in tables):
+                prose.append(text)
+        source = f"[{company} | {report_type}{f' | {section}' if section else ''} | p.{number}]"
+
+        for chunk in split_text("\n\n".join(prose)):
+            chunks.append({"kind": "text", "page": number, "index": f"{company}. {chunk}", "text": f"{source}\n{chunk}"})
+        for position, table in enumerate(tables):
+            title = table.title or section
+            parent = f"{source}\nTable: {title}{f' ({table.units})' if table.units else ''}\n{_markdown(table)}"
+            years = [c for c in table.columns if c != "Change"]
+            for start in range(0, len(table.rows), ROWS_PER_CHUNK):
+                labels = "; ".join(label for label, _ in table.rows[start:start + ROWS_PER_CHUNK])
+                chunks.append({
+                    "kind": "table", "page": number, "table": position,
+                    "index": f"{company} {title} {', '.join(years)}: {labels}", "text": parent,
+                })
+            for label, values in table.rows:
+                facts += [
+                    {"table_title": title[:300], "label": label[:300], "period": period, "value": value, "page": number}
+                    for period, raw in zip(table.columns, values)
+                    if period != "Change" and (value := to_number(raw)) is not None
+                ]
+    return chunks, facts
+
+
+def index_document(db: Session, record: UploadedDocument) -> dict:
+    """Read, embed and store one saved document, replacing anything indexed for it before."""
+    # Read into memory first: Windows cannot delete a rejected file that is still open.
+    with fitz.open(stream=Path(record.file_path).read_bytes(), filetype="pdf") as document:
+        chunks, facts = read_pdf(document, record.company, record.report_type)
+        pages = len(document)
+    if not chunks:
+        raise AppError("This PDF has no readable text. Scanned documents need text recognition (OCR) first.")
+    delete_vectors(record.id)
+    db.query(DocumentFact).filter(DocumentFact.document_id == record.id).delete()
+    store([{**c, "document_id": record.id, "company": record.company, "filename": record.filename} for c in chunks])
+    db.add_all(DocumentFact(document_id=record.id, company=record.company, **f) for f in facts)
+    record.processed = True
     db.commit()
-    db.refresh(db_doc)
-    
-    # 3. Extract and clean text using PyMuPDF
-    doc = fitz.open(file_path)
-    total_pages = len(doc)
-    
-    pages_data = []
-    for page_num in range(total_pages):
-        page = doc[page_num]
-        text = page.get_text("text")
-        
-        # Clean text: remove excessive whitespace but preserve paragraph structure loosely
-        text = re.sub(r'\n{3,}', '\n\n', text)
-        text = re.sub(r' {2,}', ' ', text)
-        
-        if text.strip():
-            pages_data.append({
-                "page_num": page_num + 1,
-                "text": text.strip()
-            })
-            
-    doc.close()
-            
-    # 4. Chunk text using RecursiveCharacterTextSplitter
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1000,
-        chunk_overlap=200,
-        separators=["\n\n", "\n", " ", ""]
-    )
-    
-    chunks = []
-    metadata_list = []
-    
-    for page_data in pages_data:
-        page_chunks = text_splitter.split_text(page_data["text"])
-        for chunk in page_chunks:
-            chunks.append(chunk)
-            metadata_list.append({
-                "filename": filename,
-                "company": company,
-                "page_number": page_data["page_num"],
-                "document_id": db_doc.id
-            })
-            
-    # 5. Generate and store embeddings in Qdrant
-    if chunks:
-        create_collection()
-        embeddings = generate_embeddings(chunks)
-        store_embeddings(chunks, embeddings, metadata_list)
-        
-        # 6. Mark document as processed
-        db_doc.processed = True
-        db.commit()
-        
     return {
-        "filename": filename,
-        "company": company,
-        "pages": total_pages,
-        "chunks_created": len(chunks),
-        "embedding_count": len(chunks)
+        "id": record.id, "filename": record.filename, "company": record.company, "pages": pages,
+        "chunks_created": len(chunks), "tables": len({(c["page"], c["table"]) for c in chunks if c["kind"] == "table"}),
     }
+
+
+def ingest_pdf(file_bytes: bytes, filename: str, company: str, report_type: str, db: Session, ticker: str | None = None) -> dict:
+    """Save and index a PDF. A failure leaves nothing behind."""
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    path = REPORTS / f"{uuid.uuid4().hex}.pdf"  # never built from the uploaded name
+    path.write_bytes(file_bytes)
+    record = UploadedDocument(
+        filename=Path(filename.replace("\\", "/")).name[-255:], company=company, ticker=ticker,
+        report_type=report_type, file_path=str(path), processed=False,
+    )
+    try:
+        db.add(record)
+        db.commit()
+        return index_document(db, record)
+    except Exception as e:
+        db.rollback()
+        if record.id:
+            remove_document(db, record)
+        path.unlink(missing_ok=True)
+        if isinstance(e, (fitz.FileDataError, fitz.EmptyFileError)):
+            raise AppError("This file is damaged or is not a PDF.") from e
+        raise
+
+
+def remove_document(db: Session, record: UploadedDocument) -> None:
+    """Delete a document everywhere: search index, facts, database and disk."""
+    try:
+        delete_vectors(record.id)
+    except Exception:
+        if record.processed:  # keep the record, so the vectors can still be found and deleted later
+            raise
+    path = Path(record.file_path)
+    db.query(DocumentFact).filter(DocumentFact.document_id == record.id).delete()
+    db.delete(record)
+    db.commit()
+    if path.resolve().is_relative_to(REPORTS.resolve()):
+        path.unlink(missing_ok=True)

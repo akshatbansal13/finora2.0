@@ -1,11 +1,17 @@
 from sqlalchemy.orm import Session
 from backend.models import Portfolio, Holding, Transaction
 from backend.schemas import PortfolioCreate, PortfolioResponse, HoldingResponse, TransactionResponse
-from backend.services.market_data import MarketDataService
+from backend.errors import AppError, NotFound
+from backend.services.market_data import clean_ticker, market_data
 
 class PaperTradingService:
-    def __init__(self):
-        self.market_service = MarketDataService()
+    def _portfolio(self, db: Session, portfolio_id: int, lock: bool = False) -> Portfolio:
+        """`lock` holds the row until commit, so two trades cannot spend the same cash."""
+        query = db.query(Portfolio).filter(Portfolio.id == portfolio_id)
+        portfolio = (query.with_for_update().populate_existing() if lock else query).first()
+        if not portfolio:
+            raise NotFound("Portfolio not found.")
+        return portfolio
 
     def create_portfolio(self, db: Session, data: PortfolioCreate) -> dict:
         portfolio = Portfolio(
@@ -24,38 +30,27 @@ class PaperTradingService:
         return [PortfolioResponse.model_validate(p).model_dump() for p in portfolios]
 
     def get_portfolio(self, db: Session, portfolio_id: int) -> dict:
-        portfolio = db.query(Portfolio).filter(Portfolio.id == portfolio_id).first()
-        if not portfolio:
-            raise ValueError("Portfolio not found.")
+        portfolio = self._portfolio(db, portfolio_id)
         return PortfolioResponse.model_validate(portfolio).model_dump()
 
     def delete_portfolio(self, db: Session, portfolio_id: int):
-        portfolio = db.query(Portfolio).filter(Portfolio.id == portfolio_id).first()
-        if not portfolio:
-            raise ValueError("Portfolio not found.")
+        portfolio = self._portfolio(db, portfolio_id)
         db.delete(portfolio)
         db.commit()
 
     def buy_stock(self, db: Session, portfolio_id: int, ticker: str, quantity: float) -> dict:
-        if quantity <= 0:
-            raise ValueError("Quantity must be greater than zero.")
-        
-        portfolio = db.query(Portfolio).filter(Portfolio.id == portfolio_id).first()
-        if not portfolio:
-            raise ValueError("Portfolio not found.")
-            
-        ticker = ticker.upper()
-        price_data = self.market_service.get_stock_price(ticker)
-        current_price = price_data.get("current_price")
-        if not current_price:
-            raise ValueError("Current market price not available.")
-            
-        profile_data = self.market_service.get_company_profile(ticker)
-        company_name = profile_data.get("company_name", ticker)
-        
+        self._portfolio(db, portfolio_id)
+        ticker = clean_ticker(ticker)
+        current_price = market_data.get_stock_price(ticker)["current_price"]
+        try:
+            company_name = market_data.get_company_profile(ticker)["company_name"]
+        except AppError:
+            company_name = ticker
+
         total_cost = current_price * quantity
+        portfolio = self._portfolio(db, portfolio_id, lock=True)
         if portfolio.current_balance < total_cost:
-            raise ValueError("Insufficient balance.")
+            raise AppError(f"Not enough cash: this costs ${total_cost:,.2f} and you have ${portfolio.current_balance:,.2f}.")
             
         # Deduct cash balance
         portfolio.current_balance -= total_cost
@@ -104,22 +99,15 @@ class PaperTradingService:
         }
 
     def sell_stock(self, db: Session, portfolio_id: int, ticker: str, quantity: float) -> dict:
-        if quantity <= 0:
-            raise ValueError("Quantity must be greater than zero.")
-            
-        portfolio = db.query(Portfolio).filter(Portfolio.id == portfolio_id).first()
-        if not portfolio:
-            raise ValueError("Portfolio not found.")
-            
-        ticker = ticker.upper()
+        self._portfolio(db, portfolio_id)
+        ticker = clean_ticker(ticker)
+        current_price = market_data.get_stock_price(ticker)["current_price"]
+
+        portfolio = self._portfolio(db, portfolio_id, lock=True)
         holding = db.query(Holding).filter(Holding.portfolio_id == portfolio.id, Holding.ticker == ticker).first()
-        if not holding or holding.quantity < quantity:
-            raise ValueError("Insufficient shares.")
-            
-        price_data = self.market_service.get_stock_price(ticker)
-        current_price = price_data.get("current_price")
-        if not current_price:
-            raise ValueError("Current market price not available.")
+        held = holding.quantity if holding else 0
+        if held < quantity:
+            raise AppError(f"You hold {held:g} shares of {ticker}, so you cannot sell {quantity:g}.")
             
         total_revenue = current_price * quantity
         
@@ -144,7 +132,7 @@ class PaperTradingService:
         holding.current_price = current_price
         holding.market_value = current_price * holding.quantity
         
-        if holding.quantity == 0:
+        if holding.quantity < 1e-9: # floating point leftovers
             db.delete(holding)
             
         db.commit()
@@ -156,31 +144,25 @@ class PaperTradingService:
         }
 
     def get_holdings(self, db: Session, portfolio_id: int) -> list:
+        self._portfolio(db, portfolio_id)
         holdings = db.query(Holding).filter(Holding.portfolio_id == portfolio_id).all()
-        from concurrent.futures import ThreadPoolExecutor
+        prices = market_data.get_prices([h.ticker for h in holdings])
+        result = []
+        for holding in holdings:
+            item = HoldingResponse.model_validate(holding).model_dump()
+            if holding.ticker in prices:
+                item["current_price"] = prices[holding.ticker]["current_price"]
+                item["market_value"] = item["current_price"] * holding.quantity
+            result.append(item)
+        return result
 
-        def fetch_price(holding):
-            try:
-                price_data = self.market_service.get_stock_price(holding.ticker)
-                if price_data and "current_price" in price_data:
-                    holding.current_price = price_data["current_price"]
-                    holding.market_value = holding.current_price * holding.quantity
-            except Exception:
-                pass
-        
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            executor.map(fetch_price, holdings)
-        
-        return [HoldingResponse.model_validate(h).model_dump() for h in holdings]
-        
     def get_transaction_history(self, db: Session, portfolio_id: int) -> list:
+        self._portfolio(db, portfolio_id)
         transactions = db.query(Transaction).filter(Transaction.portfolio_id == portfolio_id).order_by(Transaction.transaction_date.desc()).all()
         return [TransactionResponse.model_validate(t).model_dump() for t in transactions]
 
     def calculate_portfolio_performance(self, db: Session, portfolio_id: int) -> dict:
-        portfolio = db.query(Portfolio).filter(Portfolio.id == portfolio_id).first()
-        if not portfolio:
-            raise ValueError("Portfolio not found.")
+        portfolio = self._portfolio(db, portfolio_id)
             
         holdings = db.query(Holding).filter(Holding.portfolio_id == portfolio_id).all()
         
@@ -188,26 +170,14 @@ class PaperTradingService:
         total_invested = 0.0
         allocation = []
         
-        from concurrent.futures import ThreadPoolExecutor
-        
-        def fetch_ticker_price(ticker):
-            try:
-                price_data = self.market_service.get_stock_price(ticker)
-                return ticker, price_data.get("current_price")
-            except Exception:
-                return ticker, None
+        prices = market_data.get_prices([h.ticker for h in holdings])
+        day_change = 0.0
 
-        live_prices = {}
-        if holdings:
-            with ThreadPoolExecutor(max_workers=10) as executor:
-                results = executor.map(fetch_ticker_price, [h.ticker for h in holdings])
-                for ticker, price in results:
-                    if price is not None:
-                        live_prices[ticker] = price
-        
         for holding in holdings:
-            current_price = live_prices.get(holding.ticker, holding.current_price)
-                
+            price = prices.get(holding.ticker)
+            current_price = price["current_price"] if price else holding.current_price
+            # shortcut: shares bought today count from yesterday's close, use the buy price if intraday accuracy matters
+            day_change += (current_price - price["previous_close"]) * holding.quantity if price else 0
             market_value = current_price * holding.quantity
             total_market_value += market_value
             total_invested += holding.invested_amount
@@ -220,6 +190,8 @@ class PaperTradingService:
                 "current_price": current_price,
                 "invested_amount": holding.invested_amount,
                 "market_value": market_value,
+                "day_change_pct": price["day_change_pct"] if price else None,
+                "exchange_rate": price["exchange_rate"] if price else None,
                 "profit_loss": market_value - holding.invested_amount,
                 "return_pct": ((market_value - holding.invested_amount) / holding.invested_amount * 100) if holding.invested_amount > 0 else 0
             })
@@ -239,6 +211,8 @@ class PaperTradingService:
             "current_portfolio_value": current_value,
             "total_profit_loss": total_profit_loss,
             "total_return_pct": (total_profit_loss / portfolio.initial_balance) * 100 if portfolio.initial_balance > 0 else 0,
+            "day_change": day_change,
+            "day_change_pct": day_change / (current_value - day_change) * 100 if current_value != day_change else 0,
             "number_of_holdings": len(holdings),
             "diversification": allocation
         }

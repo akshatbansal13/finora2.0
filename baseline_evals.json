@@ -1,0 +1,748 @@
+{
+ "date": "2026-12-28",
+ "commit": "01da55c + 5 uncommitted files",
+ "environment": {
+  "note": "Real app code and real Gemini/Yahoo; SQLite, fakeredis and in-memory Qdrant substituted because the configured Postgres/Redis/Qdrant were unreachable. Web metrics from a scratch production build with type errors ignored. An unrelated GPU test job was running on the machine.",
+  "configured_services": {
+   "postgres": "hostname not resolvable from this machine; resolves on public DNS",
+   "redis": "hostname does not exist",
+   "qdrant": "connection reset",
+   "boot_as_configured": "not ready within 100 s"
+  }
+ },
+ "frontend": {
+  "production_build": "FAILS",
+  "type_errors": 5,
+  "eslint": {
+   "errors": 44,
+   "warnings": 30
+  },
+  "lighthouse_desktop": {
+   "/dashboard": {
+    "runs": 1,
+    "ttfb": 6,
+    "fcp": 258,
+    "lcp": 1390,
+    "tti": 1394,
+    "tbt": 544,
+    "cls": 0.059,
+    "kb": 753,
+    "js_kb": 572,
+    "perf": 70,
+    "a11y": 94,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "heading-order",
+     "link-name"
+    ]
+   },
+   "/documents": {
+    "runs": 1,
+    "ttfb": 8,
+    "fcp": 269,
+    "lcp": 1293,
+    "tti": 2123,
+    "tbt": 1217,
+    "cls": 0,
+    "kb": 625,
+    "js_kb": 447,
+    "perf": 65,
+    "a11y": 90,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "button-name",
+     "link-name"
+    ]
+   },
+   "/news": {
+    "runs": 1,
+    "ttfb": 5,
+    "fcp": 263,
+    "lcp": 3728,
+    "tti": 3732,
+    "tbt": 221,
+    "cls": 0,
+    "kb": 708,
+    "js_kb": 447,
+    "perf": 70,
+    "a11y": 96,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "link-name"
+    ]
+   },
+   "/optimization": {
+    "runs": 1,
+    "ttfb": 5,
+    "fcp": 267,
+    "lcp": 1274,
+    "tti": 1280,
+    "tbt": 451,
+    "cls": 0,
+    "kb": 625,
+    "js_kb": 447,
+    "perf": 77,
+    "a11y": 90,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "link-name",
+     "select-name"
+    ]
+   },
+   "/portfolio": {
+    "runs": 3,
+    "ttfb": 7,
+    "fcp": 264,
+    "lcp": 1256,
+    "tti": 1278,
+    "tbt": 43,
+    "cls": 0,
+    "kb": 625,
+    "js_kb": 447,
+    "perf": 97,
+    "a11y": 88,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "button-name",
+     "heading-order",
+     "link-name"
+    ]
+   },
+   "/reports": {
+    "runs": 1,
+    "ttfb": 18,
+    "fcp": 267,
+    "lcp": 1304,
+    "tti": 2654,
+    "tbt": 1758,
+    "cls": 0,
+    "kb": 625,
+    "js_kb": 447,
+    "perf": 64,
+    "a11y": 94,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "heading-order",
+     "link-name"
+    ]
+   },
+   "/settings": {
+    "runs": 1,
+    "ttfb": 5,
+    "fcp": 268,
+    "lcp": 1263,
+    "tti": 2372,
+    "tbt": 1484,
+    "cls": 0,
+    "kb": 624,
+    "js_kb": 447,
+    "perf": 66,
+    "a11y": 90,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "label",
+     "link-name"
+    ]
+   },
+   "/trading": {
+    "runs": 3,
+    "ttfb": 5,
+    "fcp": 261,
+    "lcp": 1309,
+    "tti": 1383,
+    "tbt": 498,
+    "cls": 0,
+    "kb": 631,
+    "js_kb": 447,
+    "perf": 73,
+    "a11y": 86,
+    "bp": 100,
+    "seo": 100,
+    "a11yFails": [
+     "label",
+     "link-name",
+     "select-name"
+    ]
+   },
+   "/": {
+    "runs": 3,
+    "ttfb": 5,
+    "fcp": 271,
+    "lcp": 1240,
+    "tti": 1787,
+    "tbt": 405,
+    "cls": 0,
+    "kb": 476,
+    "js_kb": 267,
+    "perf": 80,
+    "a11y": 96,
+    "bp": 96,
+    "seo": 100,
+    "a11yFails": [
+     "color-contrast"
+    ]
+   }
+  },
+  "ui_actions_ms": {
+   "optimize": 190,
+   "buy": 71,
+   "oversell_silent_failure": 3384,
+   "generate_report_until_error": 43016
+  }
+ },
+ "rag": {
+  "ingest Northvale Energy": [
+   2277,
+   200,
+   {
+    "filename": "northvale_10k.pdf",
+    "company": "Northvale Energy",
+    "pages": 8,
+    "chunks_created": 24,
+    "embedding_count": 24
+   }
+  ],
+  "ingest Medisyn Robotics": [
+   1690,
+   200,
+   {
+    "filename": "medisyn_10k.pdf",
+    "company": "Medisyn Robotics",
+    "pages": 8,
+    "chunks_created": 24,
+    "embedding_count": 24
+   }
+  ],
+  "n": 16,
+  "context_precision_ap": 0.815,
+  "precision_at_5": 0.2,
+  "context_recall_at_5": 1,
+  "context_relevance_same_company": 0.975,
+  "top1_accuracy": 0.688,
+  "latency_p50": 35.3,
+  "latency_p95": 53.6,
+  "offtopic": {
+   "returned": 5,
+   "top_score": 0.0880862735428348
+  },
+  "misses": [],
+  "chunks_still_returned_after_delete": 5,
+  "faithfulness": null,
+  "answer_relevancy": null,
+  "note": "No answer generation exists, so faithfulness and answer relevancy cannot be measured for Q&A."
+ },
+ "agents": {
+  "as_is": {
+   "success_rate_live": 0,
+   "success_rate_news_seeded": 0,
+   "runs_news_seeded": 6,
+   "latency_s": {
+    "p50": 14.6,
+    "p95": 25.8
+   },
+   "llm_calls_per_ui_click": 18
+  },
+  "diagnostic_parser_patched": {
+   "success_rate": 1,
+   "runs": 6,
+   "latency_s": {
+    "p50": 14.6,
+    "p95": 41.6
+   },
+   "llm_calls_per_run": 6,
+   "mean_tokens_in": 26183,
+   "mean_tokens_out": 2437,
+   "numeric_groundedness": 0.961,
+   "claim_faithfulness": 0.963,
+   "answer_relevancy": 1,
+   "recommendation_consistency_AAPL_x3": "3/3 Buy",
+   "judge": "gemini-3.5-flash",
+   "runs_detail": [
+    {
+     "ticker": "AAPL",
+     "secs": 14.6,
+     "rec": "Buy",
+     "conf": 90,
+     "numbers": 42,
+     "numeric_grounded": 0.976,
+     "ungrounded": [
+      85
+     ],
+     "northvale": false,
+     "llm_calls": 6,
+     "tok_in": 25176,
+     "tok_out": 2727,
+     "judge": {
+      "claims_checked": 20,
+      "claims_supported": 20,
+      "answer_relevancy": 1,
+      "unsupported_examples": [],
+      "mentions_other_company_data": false
+     }
+    },
+    {
+     "ticker": "MSFT",
+     "secs": 16.5,
+     "rec": "Buy",
+     "conf": 87.5,
+     "numbers": 36,
+     "numeric_grounded": 1,
+     "ungrounded": [],
+     "northvale": false,
+     "llm_calls": 6,
+     "tok_in": 27785,
+     "tok_out": 2353,
+     "judge": {
+      "claims_checked": 16,
+      "claims_supported": 16,
+      "answer_relevancy": 1,
+      "unsupported_examples": [],
+      "mentions_other_company_data": false
+     }
+    },
+    {
+     "ticker": "RELIANCE.NS",
+     "secs": 11.8,
+     "rec": "Buy",
+     "conf": 80,
+     "numbers": 32,
+     "numeric_grounded": 0.906,
+     "ungrounded": [
+      75,
+      25,
+      50000
+     ],
+     "northvale": false,
+     "llm_calls": 6,
+     "tok_in": 27861,
+     "tok_out": 2523,
+     "judge": {
+      "claims_checked": 16,
+      "claims_supported": 15,
+      "answer_relevancy": 1,
+      "unsupported_examples": [
+       "Potential data quality issue: Currency or unit mismatch as the current price (13.14 USD) falls outside the 52-week range (12.33 to 17.25)."
+      ],
+      "mentions_other_company_data": false
+     }
+    },
+    {
+     "ticker": "NVDA",
+     "secs": 12.6,
+     "rec": "Strong Buy",
+     "conf": 95,
+     "numbers": 34,
+     "numeric_grounded": 0.882,
+     "ungrounded": [
+      95,
+      60,
+      75,
+      50000
+     ],
+     "northvale": false,
+     "llm_calls": 6,
+     "tok_in": 26653,
+     "tok_out": 2461,
+     "judge": {
+      "claims_checked": 20,
+      "claims_supported": 20,
+      "answer_relevancy": 1,
+      "unsupported_examples": [],
+      "mentions_other_company_data": false
+     }
+    },
+    {
+     "ticker": "AAPL",
+     "secs": 7.8,
+     "rec": "Buy",
+     "conf": 90,
+     "numbers": 29,
+     "numeric_grounded": 1,
+     "ungrounded": [],
+     "northvale": false,
+     "llm_calls": 6,
+     "tok_in": 24789,
+     "tok_out": 2194,
+     "judge": {
+      "claims_checked": 16,
+      "claims_supported": 16,
+      "answer_relevancy": 1,
+      "unsupported_examples": [],
+      "mentions_other_company_data": false
+     }
+    },
+    {
+     "ticker": "AAPL",
+     "secs": 41.6,
+     "rec": "Buy",
+     "conf": 90,
+     "numbers": 39,
+     "numeric_grounded": 1,
+     "ungrounded": [],
+     "northvale": false,
+     "llm_calls": 6,
+     "tok_in": 24835,
+     "tok_out": 2366,
+     "judge": {
+      "claims_checked": 20,
+      "claims_supported": 17,
+      "answer_relevancy": 1,
+      "unsupported_examples": [
+       "net income of $132.20 billion in fiscal 2026",
+       "Low dividend yield of 0.3%",
+       "revenue growth reaching $478.80 billion"
+      ],
+      "mentions_other_company_data": false
+     }
+    }
+   ]
+  },
+  "tool_selection_accuracy": null,
+  "tool_note": "Agents have no tools; the graph is a fixed pipeline.",
+  "per_agent": {
+   "news": {
+    "calls": 15,
+    "failed": 0,
+    "p50_s": 1.3,
+    "p95_s": 2.7,
+    "median_tokens_in": 1932,
+    "median_tokens_out": 53
+   },
+   "technical": {
+    "calls": 15,
+    "failed": 0,
+    "p50_s": 1.4,
+    "p95_s": 5.3,
+    "median_tokens_in": 3415,
+    "median_tokens_out": 243
+   },
+   "risk": {
+    "calls": 15,
+    "failed": 0,
+    "p50_s": 1.9,
+    "p95_s": 19.2,
+    "median_tokens_in": 684,
+    "median_tokens_out": 303
+   },
+   "financial": {
+    "calls": 15,
+    "failed": 0,
+    "p50_s": 2.9,
+    "p95_s": 4.3,
+    "median_tokens_in": 15220,
+    "median_tokens_out": 450
+   },
+   "portfolio": {
+    "calls": 15,
+    "failed": 0,
+    "p50_s": 1.8,
+    "p95_s": 3.6,
+    "median_tokens_in": 2523,
+    "median_tokens_out": 241
+   },
+   "report": {
+    "calls": 15,
+    "failed": 0,
+    "p50_s": 3.5,
+    "p95_s": 12.1,
+    "median_tokens_in": 2768,
+    "median_tokens_out": 1074
+   }
+  }
+ },
+ "backend": {
+  "buy AAPL": {
+   "ms": 5546,
+   "status": 200
+  },
+  "buy MSFT": {
+   "ms": 945,
+   "status": 200
+  },
+  "buy JNJ": {
+   "ms": 950,
+   "status": 200
+  },
+  "GET /": {
+   "cold_ms": 4.4,
+   "warm_p50": 3.6,
+   "warm_p95": 4.1,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Welcome to Finora by AKSHAT BANSAL"
+  },
+  "portfolio list": {
+   "cold_ms": 6.8,
+   "warm_p50": 5.6,
+   "warm_p95": 9.4,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Portfolios retrieved successfully."
+  },
+  "performance (3 holdings)": {
+   "cold_ms": 31,
+   "warm_p50": 12.5,
+   "warm_p95": 14.7,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Performance calculated successfully."
+  },
+  "holdings": {
+   "cold_ms": 12.6,
+   "warm_p50": 10.7,
+   "warm_p95": 11.5,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Holdings retrieved successfully."
+  },
+  "trade history": {
+   "cold_ms": 10.6,
+   "warm_p50": 6.2,
+   "warm_p95": 6.9,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Trading history retrieved successfully."
+  },
+  "optimize max_sharpe": {
+   "cold_ms": 1084.9,
+   "warm_p50": 58.2,
+   "warm_p95": 61.9,
+   "n": 9,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Optimization (max_sharpe) completed."
+  },
+  "optimize min_volatility": {
+   "cold_ms": 59.5,
+   "warm_p50": 46.7,
+   "warm_p95": 52.9,
+   "n": 3,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Optimization (min_volatility) completed."
+  },
+  "optimize efficient_return": {
+   "cold_ms": 84.1,
+   "warm_p50": 64.2,
+   "warm_p95": 64.3,
+   "n": 3,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Optimization (efficient_return) completed."
+  },
+  "optimize efficient_risk": {
+   "cold_ms": 49.1,
+   "warm_p50": 36.2,
+   "warm_p95": 36.5,
+   "n": 3,
+   "http_errors": 3,
+   "soft_errors": 0,
+   "msg": "Target volatility is not possible with these assets."
+  },
+  "optimize equal_weight": {
+   "cold_ms": 43.4,
+   "warm_p50": 35.4,
+   "warm_p95": 38.4,
+   "n": 3,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Optimization (equal_weight) completed."
+  },
+  "optimize bogus": {
+   "cold_ms": 34.3,
+   "warm_p50": 35,
+   "warm_p95": 38.1,
+   "n": 3,
+   "http_errors": 3,
+   "soft_errors": 0,
+   "msg": "Invalid strategy: bogus"
+  },
+  "market NVDA price": {
+   "cold_ms": 386.2,
+   "warm_p50": 12.1,
+   "warm_p95": 31.7,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Price retrieved successfully."
+  },
+  "market NVDA profile": {
+   "cold_ms": 353.4,
+   "warm_p50": 11.4,
+   "warm_p95": 12.5,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Profile retrieved successfully."
+  },
+  "market NVDA history": {
+   "cold_ms": 466.5,
+   "warm_p50": 11.8,
+   "warm_p95": 13.4,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "History retrieved successfully."
+  },
+  "market NVDA financials": {
+   "cold_ms": 956.5,
+   "warm_p50": 13,
+   "warm_p95": 23.4,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Financials retrieved successfully."
+  },
+  "market NVDA statistics": {
+   "cold_ms": 249.1,
+   "warm_p50": 12.8,
+   "warm_p95": 15.2,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Statistics retrieved successfully."
+  },
+  "market NVDA news": {
+   "cold_ms": 1568.8,
+   "warm_p50": 320.5,
+   "warm_p95": 424.1,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 21,
+   "msg": "404: Failed to fetch news: *** YAHOO! FINANCE IS CURRENTLY DOWN! ***"
+  },
+  "news_sample": [],
+  "market NVDA full": {
+   "cold_ms": 301.7,
+   "warm_p50": 344.7,
+   "warm_p95": 431.5,
+   "n": 9,
+   "http_errors": 0,
+   "soft_errors": 9,
+   "msg": "404: Failed to fetch news: *** YAHOO! FINANCE IS CURRENTLY DOWN! ***"
+  },
+  "news hub": {
+   "cold_ms": 1740,
+   "warm_p50": 12.1,
+   "warm_p95": 28.4,
+   "n": 9,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "News hub data retrieved successfully."
+  },
+  "hub": {
+   "summary": "AI Market Summary is currently unavailable.",
+   "sentiment": "NEUTRAL",
+   "news": 0,
+   "gainers": [
+    {
+     "ticker": "KOTAKBANK",
+     "name": "KOTAKBANK",
+     "price": 514.8,
+     "change_percent": 0.94
+    },
+    {
+     "ticker": "ICICIBANK",
+     "name": "ICICIBANK",
+     "price": 1643.9,
+     "change_percent": 0.85
+    },
+    {
+     "ticker": "SUNPHARMA",
+     "name": "SUNPHARMA",
+     "price": 2148.3,
+     "change_percent": 0.84
+    },
+    {
+     "ticker": "BAJFINANCE",
+     "name": "BAJFINANCE",
+     "price": 1082.5,
+     "change_percent": 0.7
+    },
+    {
+     "ticker": "HINDUNILVR",
+     "name": "HINDUNILVR",
+     "price": 2132.4,
+     "change_percent": 0.35
+    }
+   ]
+  },
+  "invalid ticker price": {
+   "cold_ms": 1519.3,
+   "warm_p50": 802.4,
+   "warm_p95": 802.4,
+   "n": 2,
+   "http_errors": 0,
+   "soft_errors": 2,
+   "msg": "404: Failed to fetch price: No price data available"
+  },
+  "documents list": {
+   "cold_ms": 4.9,
+   "warm_p50": 5.1,
+   "warm_p95": 5.7,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Documents retrieved successfully."
+  },
+  "recent reports": {
+   "cold_ms": 23.6,
+   "warm_p50": 5.9,
+   "warm_p95": 6.4,
+   "n": 21,
+   "http_errors": 0,
+   "soft_errors": 0,
+   "msg": "Recent reports retrieved successfully."
+  },
+  "edge": {
+   "sell_too_many": [
+    400,
+    "Insufficient shares."
+   ],
+   "negative_qty": [
+    422,
+    "[{'type': 'greater_than', 'loc': ['body', 'quantity'], 'msg': 'Input should be greater than 0', 'input': -1, 'ctx': {'gt': 0.0}}]"
+   ],
+   "bad_ticker_buy": [
+    500,
+    "404: Failed to fetch price: No price data available"
+   ],
+   "missing_portfolio": [
+    404,
+    "Portfolio not found."
+   ],
+   "history_missing_portfolio": [
+    200,
+    "Trading history retrieved successfully."
+   ],
+   "race": {
+    "statuses": [
+     200,
+     400,
+     400,
+     400,
+     400,
+     400,
+     400,
+     400
+    ],
+    "transactions": 1,
+    "spent": 691.34,
+    "cash_left": 308.66,
+    "initial": 1000
+   }
+  }
+ }
+}

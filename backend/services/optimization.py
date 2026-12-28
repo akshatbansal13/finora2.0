@@ -3,21 +3,19 @@ from sqlalchemy.orm import Session
 from pypfopt import expected_returns, risk_models
 from pypfopt.efficient_frontier import EfficientFrontier
 from backend.models import Portfolio, Holding
-from backend.services.market_data import MarketDataService
+from backend.errors import AppError, NotFound
+from backend.services.analytics import price_frame
 
 class PortfolioOptimizationService:
-    def __init__(self):
-        self.market_service = MarketDataService()
-
     def get_portfolio_data(self, db: Session, portfolio_id: int) -> tuple:
         """Retrieves holdings and historical price dataframe for the portfolio."""
         portfolio = db.query(Portfolio).filter(Portfolio.id == portfolio_id).first()
         if not portfolio:
-            raise ValueError("Portfolio not found.")
+            raise NotFound("Portfolio not found.")
             
         holdings = db.query(Holding).filter(Holding.portfolio_id == portfolio_id).all()
-        if not holdings:
-            raise ValueError("Insufficient holdings to optimize.")
+        if len(holdings) < 2:
+            raise AppError("Optimisation needs at least two holdings.")
             
         tickers = [h.ticker for h in holdings]
         current_weights = {}
@@ -25,33 +23,10 @@ class PortfolioOptimizationService:
         for h in holdings:
             current_weights[h.ticker] = h.market_value / total_value if total_value > 0 else 0
 
-        # Fetch historical data
-        # We need a dataframe with Date as index and Tickers as columns containing closing prices.
-        price_dict = {}
-        from concurrent.futures import ThreadPoolExecutor
-
-        def fetch_hist(ticker):
-            try:
-                hist = self.market_service.get_historical_data(ticker, period="1y", interval="1d")
-                df = pd.DataFrame(hist)
-                if not df.empty:
-                    df['date'] = pd.to_datetime(df['date'])
-                    df.set_index('date', inplace=True)
-                    return ticker, df['close']
-            except Exception as e:
-                print(f"Failed to fetch history for {ticker}: {e}")
-            return ticker, None
-
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            results = executor.map(fetch_hist, tickers)
-            for ticker, series in results:
-                if series is not None:
-                    price_dict[ticker] = series
-
-        if not price_dict:
-            raise ValueError("Not enough historical data available for optimization.")
-            
-        prices_df = pd.DataFrame(price_dict).dropna()
+        prices_df = price_frame(tickers, "1y")
+        missing = set(tickers) - set(prices_df.columns)
+        if missing or len(prices_df) < 60:
+            raise AppError(f"Not enough price history to optimise{': ' + ', '.join(sorted(missing)) if missing else ''}.")
         return portfolio, current_weights, prices_df
 
     def calculate_expected_returns(self, prices_df: pd.DataFrame) -> pd.Series:
@@ -59,8 +34,8 @@ class PortfolioOptimizationService:
         return expected_returns.mean_historical_return(prices_df)
 
     def calculate_covariance_matrix(self, prices_df: pd.DataFrame) -> pd.DataFrame:
-        """Calculates sample covariance matrix."""
-        return risk_models.sample_cov(prices_df)
+        """Ledoit-Wolf shrinkage, which is steadier than the raw sample covariance on a year of prices."""
+        return risk_models.CovarianceShrinkage(prices_df).ledoit_wolf()
         
     def _get_metrics(self, ef: EfficientFrontier) -> dict:
         perf = ef.portfolio_performance()
@@ -76,7 +51,9 @@ class PortfolioOptimizationService:
 
     def optimize_max_sharpe(self, mu: pd.Series, S: pd.DataFrame) -> tuple:
         ef = EfficientFrontier(mu, S)
-        ef.max_sharpe()
+        if mu.max() <= 0:
+            raise AppError("None of these holdings had a positive return last year, so Max Sharpe has no answer. Try Min Volatility.")
+        ef.max_sharpe(risk_free_rate=min(0.02, mu.max() / 2))
         return self._clean_weights(ef), self._get_metrics(ef)
 
     def optimize_min_volatility(self, mu: pd.Series, S: pd.DataFrame) -> tuple:
@@ -90,7 +67,7 @@ class PortfolioOptimizationService:
             ef.efficient_return(target_return=target_return)
             return self._clean_weights(ef), self._get_metrics(ef)
         except Exception:
-            raise ValueError("Target return is not possible with these assets.")
+            raise AppError("Target return is not possible with these assets.")
 
     def optimize_efficient_risk(self, mu: pd.Series, S: pd.DataFrame, target_volatility: float) -> tuple:
         ef = EfficientFrontier(mu, S)
@@ -98,7 +75,7 @@ class PortfolioOptimizationService:
             ef.efficient_risk(target_volatility=target_volatility)
             return self._clean_weights(ef), self._get_metrics(ef)
         except Exception:
-            raise ValueError("Target volatility is not possible with these assets.")
+            raise AppError("Target volatility is not possible with these assets.")
 
     def optimize_equal_weight(self, mu: pd.Series, S: pd.DataFrame) -> tuple:
         n = len(mu)
@@ -146,16 +123,18 @@ class PortfolioOptimizationService:
             opt_weights, opt_metrics = self.optimize_min_volatility(mu, S)
         elif strategy == "efficient_return":
             # Target current return + 5% relative or somewhat reasonable
-            target = current_metrics["expected_annual_return"] * 1.10
+            current = current_metrics["expected_annual_return"]
+            target = min(current + abs(current) * 0.10, mu.max() * 0.999)
             opt_weights, opt_metrics = self.optimize_efficient_return(mu, S, target)
         elif strategy == "efficient_risk":
             # Target current volatility - 10% relative
-            target = current_metrics["annual_volatility"] * 0.90
+            _, lowest = self.optimize_min_volatility(mu, S)
+            target = max(current_metrics["annual_volatility"] * 0.90, lowest["annual_volatility"] * 1.001)
             opt_weights, opt_metrics = self.optimize_efficient_risk(mu, S, target)
         elif strategy == "equal_weight":
             opt_weights, opt_metrics = self.optimize_equal_weight(mu, S)
         else:
-            raise ValueError(f"Invalid strategy: {strategy}")
+            raise AppError(f"Invalid strategy: {strategy}")
             
         rebalancing_plan = self.generate_rebalancing_plan(current_weights, opt_weights)
         

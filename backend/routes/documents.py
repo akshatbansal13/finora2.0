@@ -1,112 +1,112 @@
-from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+
 from backend.database import get_db
-from backend.models import UploadedDocument
-from backend.rag.ingestion import ingest_pdf
-from backend.rag.retrieval import search_documents
+from backend.errors import AppError, NotFound
+from backend.models import DocumentFact, UploadedDocument
+from backend.rag.ingestion import ingest_pdf, remove_document
+from backend.rag.retrieval import documents_named_in, search_documents
+from backend.routes import ok
+from backend.services.market_data import clean_ticker
+from backend.services.research import answer_question
+from backend.services.sec import import_filing
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
+MAX_BYTES = 50 * 1024 * 1024
+
 
 class QueryRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=500)
+    document_id: int | None = None
 
+
+class ImportRequest(BaseModel):
+    ticker: str
+
+
+def _document(db: Session, document_id: int) -> UploadedDocument:
+    document = db.get(UploadedDocument, document_id)
+    if not document:
+        raise NotFound("Document not found.")
+    return document
+
+
+def _scope(db: Session, request: QueryRequest) -> list[int]:
+    if not request.question.strip():
+        raise AppError("Type a question first.")
+    return [_document(db, request.document_id).id] if request.document_id else documents_named_in(db, request.question)
+
+
+# Plain `def` routes run in a worker thread, so indexing a long filing does not freeze other requests.
 @router.post("/upload")
-async def upload_document(
+def upload_document(
     file: UploadFile = File(...),
-    company: str = Form(...),
-    report_type: str = Form("Annual Report"),
-    db: Session = Depends(get_db)
+    company: str = Form(..., min_length=1, max_length=255),
+    report_type: str = Form("Annual Report", max_length=100),
+    ticker: str = Form(""),
+    db: Session = Depends(get_db),
 ) -> dict:
-    """
-    Accepts a PDF file upload, saves it, extracts text, chunks it, 
-    generates embeddings, and stores vectors in Qdrant.
-    """
-    if not file.filename.endswith('.pdf'):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported.")
-        
-    try:
-        content = await file.read()
-        if not content:
-            raise HTTPException(status_code=400, detail="Empty file uploaded.")
-            
-        result = ingest_pdf(
-            file_bytes=content,
-            filename=file.filename,
-            company=company,
-            report_type=report_type,
-            db=db
-        )
-        return {
-            "success": True,
-            "message": "Document uploaded successfully.",
-            "data": result
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to ingest document: {str(e)}")
+    """Save a PDF and index it for search."""
+    content = file.file.read(MAX_BYTES + 1)
+    if len(content) > MAX_BYTES:
+        raise AppError("This file is over the 50 MB limit.")
+    if not content.startswith(b"%PDF-"):
+        raise AppError("Only PDF files are supported.")
+    result = ingest_pdf(content, file.filename or "document.pdf", company.strip(), report_type, db, clean_ticker(ticker) if ticker.strip() else None)
+    return ok(result, "Document uploaded.")
+
+
+@router.post("/import")
+def import_document(request: ImportRequest, db: Session = Depends(get_db)) -> dict:
+    """Fetch a US company's latest annual report from the SEC and index it."""
+    return ok(import_filing(clean_ticker(request.ticker), db), "Filing imported.")
+
+
+@router.post("/ask")
+def ask_documents(request: QueryRequest, db: Session = Depends(get_db)) -> dict:
+    """Answer a question from the uploaded documents, citing pages."""
+    return ok(answer_question(db, request.question, _scope(db, request)))
+
 
 @router.post("/query")
-def query_documents(request: QueryRequest) -> dict:
-    """
-    Accepts a user question, converts it to an embedding, 
-    and retrieves the most relevant semantic chunks from Qdrant.
-    """
-    if not request.question.strip():
-        raise HTTPException(status_code=400, detail="Question cannot be empty.")
-        
-    try:
-        chunks = search_documents(request.question)
-        return {
-            "success": True,
-            "message": "Documents queried successfully.",
-            "data": chunks
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to query database: {str(e)}")
+def query_documents(request: QueryRequest, db: Session = Depends(get_db)) -> dict:
+    """The passages that best match a question, without an AI answer."""
+    return ok([
+        {"text": p["text"], "score": p["score"], "metadata": {k: p[k] for k in ("filename", "company", "document_id")} | {"page_number": p["page"]}}
+        for p in search_documents(request.question, _scope(db, request))
+    ])
+
 
 @router.get("/")
 def get_documents(db: Session = Depends(get_db)) -> dict:
-    """Get all uploaded documents."""
-    try:
-        docs = db.query(UploadedDocument).all()
-        doc_list = []
-        for doc in docs:
-            doc_list.append({
-                "id": doc.id,
-                "filename": doc.filename,
-                "company": doc.company,
-                "report_type": doc.report_type,
-                "upload_date": doc.upload_date.isoformat(),
-                "file_path": doc.file_path,
-                "processed": doc.processed
-            })
-        return {
-            "success": True,
-            "message": "Documents retrieved successfully.",
-            "data": doc_list
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return ok([
+        {"id": d.id, "filename": d.filename, "company": d.company, "ticker": d.ticker, "report_type": d.report_type,
+         "upload_date": d.upload_date.isoformat() + "Z", "processed": d.processed}
+        for d in db.query(UploadedDocument).order_by(UploadedDocument.upload_date.desc())
+    ])
+
+
+@router.get("/{doc_id}/file")
+def get_file(doc_id: int, db: Session = Depends(get_db)) -> FileResponse:
+    document = _document(db, doc_id)
+    if not Path(document.file_path).is_file():
+        raise NotFound("The original file is no longer stored.")
+    return FileResponse(document.file_path, media_type="application/pdf", filename=document.filename, content_disposition_type="inline")
+
+
+@router.get("/{doc_id}/facts")
+def get_facts(doc_id: int, db: Session = Depends(get_db)) -> dict:
+    """Every figure read from the document's tables."""
+    _document(db, doc_id)
+    facts = db.query(DocumentFact).filter(DocumentFact.document_id == doc_id).order_by(DocumentFact.id)
+    return ok([{k: getattr(f, k) for k in ("table_title", "label", "period", "value", "page")} for f in facts])
+
 
 @router.delete("/{doc_id}")
 def delete_document(doc_id: int, db: Session = Depends(get_db)) -> dict:
-    """Delete an uploaded document by ID."""
-    try:
-        doc = db.query(UploadedDocument).filter(UploadedDocument.id == doc_id).first()
-        if not doc:
-            raise HTTPException(status_code=404, detail="Document not found.")
-            
-        # Optional: Delete from Qdrant vector database (can be implemented in rag/deletion.py later)
-        # We just remove from Postgres for now.
-        
-        db.delete(doc)
-        db.commit()
-        return {
-            "success": True,
-            "message": "Document deleted successfully.",
-            "data": None
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    remove_document(db, _document(db, doc_id))
+    return ok(message="Document deleted.")
