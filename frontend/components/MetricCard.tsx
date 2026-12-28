@@ -102,7 +102,7 @@ export default function MetricCard({
               {change >= 0 ? "+" : ""}
               {change.toFixed(2)}%
             </span>
-            <span className="text-xs text-muted-foreground">vs prev. day</span>
+            <span className="text-xs text-muted-foreground">since start</span>
           </motion.div>
         )}
       </div>

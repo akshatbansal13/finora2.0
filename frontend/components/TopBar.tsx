@@ -31,7 +31,7 @@ export default function TopBar() {
 
       {/* Right: Actions */}
       <div className="flex items-center gap-3">
-        <Link href="/settings">
+        <Link href="/settings" aria-label="Settings">
           <motion.div 
             whileHover={{ scale: 1.1 }} 
             whileTap={{ scale: 0.95 }}

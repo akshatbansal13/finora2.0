@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { motion, useMotionValue, useTransform, useSpring } from "framer-motion";
 import {
   LayoutDashboard, TrendingUp, Briefcase, LineChart,
-  Sparkles, FileText, Upload, Globe
+  Sparkles, FileText, Upload
 } from "lucide-react";
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,6 @@ const dockItems = [
   { name: "Trading", href: "/trading" },
   { name: "Optimization", href: "/optimization" },
   { name: "Reports", href: "/reports" },
-  { name: "News", href: "/news" },
   { name: "Documents", href: "/documents" },
 ];
 
@@ -27,7 +26,6 @@ function getIconFor(name: string) {
     case "Trading": return <LineChart className="w-5 h-5" />;
     case "Optimization": return <Sparkles className="w-5 h-5" />;
     case "Reports": return <FileText className="w-5 h-5" />;
-    case "News": return <Globe className="w-5 h-5" />;
     case "Documents": return <Upload className="w-5 h-5" />;
     default: return <div className="w-5 h-5 bg-red-500 rounded-full" />;
   }
@@ -45,7 +43,7 @@ function DockIcon({ item, isActive, mouseX }: { item: any, isActive: boolean, mo
   const width = useSpring(widthSync, { mass: 0.1, stiffness: 150, damping: 12 });
 
   return (
-    <Link href={item.href}>
+    <Link href={item.href} aria-label={item.name} aria-current={isActive ? "page" : undefined}>
       <motion.div
         ref={ref}
         style={{ width, height: width }}

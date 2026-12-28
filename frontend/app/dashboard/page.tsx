@@ -71,14 +71,15 @@ export default function DashboardPage() {
           setLoading(false);
           return;
         }
-        const portfolio = pRes.data[0];
+        const portfolio = pRes.data[0] as { id: number };
         const pid = portfolio.id;
 
         // 2. Fetch performance, history, and reports in parallel
-        const [perfRes, histRes, repRes] = await Promise.all([
+        const [perfRes, histRes, repRes, curveRes] = await Promise.all([
           api.portfolio.performance(pid),
           api.trading.history(pid),
-          api.analysis.recentReports()
+          api.analysis.recentReports(),
+          api.portfolio.history(pid)
         ]);
 
         const perf = (perfRes.success ? perfRes.data : null) as PortfolioPerformance | null;
@@ -100,32 +101,7 @@ export default function DashboardPage() {
             value: d.weight_pct
           }));
 
-          // Generate true performance chart data
-          // We start at initial balance and end at current value. 
-          // We distribute the intermediate points across transaction dates if any.
-          const initialBal = portfolio.initial_balance || 100000;
-          if (history.length > 0) {
-            // Sort history oldest first
-            const sortedHist = [...history].sort((a, b) => new Date(a.transaction_date).getTime() - new Date(b.transaction_date).getTime());
-            
-            perfData.push({ date: "Start", value: initialBal });
-            
-            // Interpolate a rough curve based on trade volume
-            let runningBal = initialBal;
-            sortedHist.forEach(t => {
-              const dt = new Date(t.transaction_date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-              // Small random fluctuation to make it look realistic around the trade event, 
-              // gradually approaching current value.
-              perfData.push({ date: dt, value: runningBal });
-            });
-            
-            perfData.push({ date: "Today", value: currentValue });
-          } else {
-            perfData = [
-              { date: "Start", value: initialBal },
-              { date: "Today", value: currentValue }
-            ];
-          }
+          perfData = curveRes.success ? curveRes.data : [];
         }
 
         setData({
@@ -290,7 +266,7 @@ export default function DashboardPage() {
             ))
           ) : (
             <div className="col-span-3 text-center text-muted-foreground text-sm py-8">
-              Run an analysis in the Company Analysis tab to see AI insights here.
+              Run an analysis on the Reports page to see AI insights here.
             </div>
           )}
         </motion.div>

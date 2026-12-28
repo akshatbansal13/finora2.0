@@ -1,15 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { User, Bell, Globe, Info, Sparkles, Check, ExternalLink, Monitor, Moon, RefreshCw } from "lucide-react";
+import { Globe, Info, Sparkles, ExternalLink } from "lucide-react";
 import PageTransition from "@/components/PageTransition";
 import SpatialCard from "@/components/SpatialCard";
 import { fadeUp } from "@/lib/animations";
+import { api, API_BASE, type Health } from "@/lib/api";
 
 const tabs = [
-  { key: "profile", label: "Profile", icon: User },
-  { key: "preferences", label: "Preferences", icon: Monitor },
   { key: "api", label: "API", icon: Globe },
   { key: "about", label: "About", icon: Info },
 ];
@@ -17,33 +16,29 @@ const tabs = [
 const techStack = [
   "Next.js 16", "React 19", "TypeScript", "Tailwind CSS v4", "Framer Motion",
   "FastAPI", "SQLAlchemy", "PostgreSQL", "Redis", "Qdrant",
-  "LangChain", "LangGraph", "HuggingFace", "PyPortfolioOpt",
+  "LangGraph", "OpenRouter", "HuggingFace", "PyPortfolioOpt",
 ];
 
-function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: () => void; disabled?: boolean }) {
-  return (
-    <button onClick={onChange} disabled={disabled} className={`relative w-10 h-5.5 rounded-full transition-colors cursor-pointer ${disabled ? "opacity-50 cursor-not-allowed" : ""} ${checked ? "bg-emerald-500" : "bg-white/[0.1]"}`}>
-      <motion.div layout className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-white shadow-sm ${checked ? "left-5" : "left-0.5"}`} transition={{ type: "spring", stiffness: 500, damping: 30 }} />
-    </button>
-  );
-}
-
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState("profile");
-  const [saved, setSaved] = useState(false);
-  const [prefs, setPrefs] = useState({ notifications: true, autoRefresh: true, darkMode: true });
+  const [activeTab, setActiveTab] = useState("api");
+  const [health, setHealth] = useState<{ loaded: boolean; data: Health | null }>({ loaded: false, data: null });
 
-  function handleSave() {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  }
+  useEffect(() => {
+    api.health().then((res) => setHealth({ loaded: true, data: res.success ? res.data : null }));
+  }, []);
+
+  const services: [string, boolean, string][] = health.data ? [
+    ["Database", health.data.database, health.data.database ? health.data.database_kind : "Not reachable"],
+    ["AI model", health.data.ai_key, health.data.ai_key ? health.data.ai_model : "Add OPENROUTER_API_KEY to .env"],
+    ["SEC filing import", health.data.sec_import, health.data.sec_import ? "Ready" : "Add SEC_USER_AGENT to .env"],
+  ] : [];
 
   return (
     <PageTransition className="space-y-6">
       {/* Header */}
       <motion.div variants={fadeUp} initial="hidden" animate="visible">
         <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Manage your preferences</p>
+        <p className="text-muted-foreground mt-1 text-sm">Connection status and app details</p>
       </motion.div>
 
       {/* Tabs */}
@@ -63,72 +58,6 @@ export default function SettingsPage() {
         </div>
       </motion.div>
 
-      {/* Profile */}
-      {activeTab === "profile" && (
-        <motion.div key="profile" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-          <SpatialCard hoverGlow="blue">
-            <div className="flex items-center gap-4 mb-6">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-blue-500 flex items-center justify-center">
-                <span className="text-2xl font-bold text-white">U</span>
-              </div>
-              <div>
-                <p className="text-lg font-semibold text-white">User</p>
-                <p className="text-sm text-muted-foreground">Investor</p>
-              </div>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="text-xs text-muted-foreground mb-1.5 block">Name</label>
-                <input defaultValue="User" className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] text-white text-sm focus:outline-none focus:border-emerald-500/30 transition-all" />
-              </div>
-              <div>
-                <label className="text-xs text-muted-foreground mb-1.5 block">Email</label>
-                <input defaultValue="user@finora.ai" type="email" className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] text-white text-sm focus:outline-none focus:border-emerald-500/30 transition-all" />
-              </div>
-              <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={handleSave} className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-blue-500 text-white text-sm font-semibold cursor-pointer">
-                <span className="flex items-center gap-2">
-                  {saved ? <Check className="w-4 h-4" /> : null}
-                  {saved ? "Saved" : "Save Changes"}
-                </span>
-              </motion.button>
-            </div>
-          </SpatialCard>
-        </motion.div>
-      )}
-
-      {/* Preferences */}
-      {activeTab === "preferences" && (
-        <motion.div key="prefs" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-          <SpatialCard hoverGlow="emerald">
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Bell className="w-4 h-4 text-muted-foreground" />
-                  <div><p className="text-sm font-medium text-white">Notifications</p><p className="text-xs text-muted-foreground">Receive trade and analysis alerts</p></div>
-                </div>
-                <Toggle checked={prefs.notifications} onChange={() => setPrefs({...prefs, notifications: !prefs.notifications})} />
-              </div>
-              <div className="border-t border-white/[0.04]" />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Moon className="w-4 h-4 text-muted-foreground" />
-                  <div><p className="text-sm font-medium text-white">Dark Mode</p><p className="text-xs text-muted-foreground">Always enabled for optimal experience</p></div>
-                </div>
-                <Toggle checked={prefs.darkMode} onChange={() => {}} disabled />
-              </div>
-              <div className="border-t border-white/[0.04]" />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <RefreshCw className="w-4 h-4 text-muted-foreground" />
-                  <div><p className="text-sm font-medium text-white">Auto-Refresh Data</p><p className="text-xs text-muted-foreground">Automatically update market data</p></div>
-                </div>
-                <Toggle checked={prefs.autoRefresh} onChange={() => setPrefs({...prefs, autoRefresh: !prefs.autoRefresh})} />
-              </div>
-            </div>
-          </SpatialCard>
-        </motion.div>
-      )}
-
       {/* API */}
       {activeTab === "api" && (
         <motion.div key="api" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
@@ -138,16 +67,22 @@ export default function SettingsPage() {
               <div>
                 <label className="text-xs text-muted-foreground mb-1.5 block">API Endpoint</label>
                 <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/[0.04]">
-                  <code className="text-sm text-emerald-400 font-mono">http://localhost:8000</code>
+                  <code className="text-sm text-emerald-400 font-mono">{API_BASE}</code>
                   <div className="ml-auto flex items-center gap-1.5">
-                    <div className="w-2 h-2 rounded-full bg-emerald-500 animate-data-pulse" />
-                    <span className="text-xs text-emerald-400">Connected</span>
+                    <div className={`w-2 h-2 rounded-full ${health.data ? "bg-emerald-500" : health.loaded ? "bg-red-500" : "bg-white/30"}`} />
+                    <span className={`text-xs ${health.data ? "text-emerald-400" : health.loaded ? "text-red-400" : "text-muted-foreground"}`}>{health.data ? "Connected" : health.loaded ? "Not reachable" : "Checking"}</span>
                   </div>
                 </div>
               </div>
+              {services.map(([name, ok, detail]) => (
+                <div key={name} className="flex items-center justify-between gap-4 text-sm">
+                  <span className="text-white">{name}</span>
+                  <span className={ok ? "text-emerald-400" : "text-amber-400"}>{detail}</span>
+                </div>
+              ))}
               <div>
                 <label className="text-xs text-muted-foreground mb-1.5 block">API Documentation</label>
-                <a href="http://localhost:8000/docs" target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 transition-colors">
+                <a href={`${API_BASE}/docs`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 transition-colors">
                   <ExternalLink className="w-3.5 h-3.5" /> Open Swagger UI
                 </a>
               </div>
@@ -166,7 +101,7 @@ export default function SettingsPage() {
               </div>
               <div>
                 <p className="text-lg font-bold text-white">Finora</p>
-                <p className="text-xs text-muted-foreground">Version 1.0.0</p>
+                <p className="text-xs text-muted-foreground">Version 2.0.0</p>
               </div>
             </div>
             <p className="text-sm text-white/60 mb-1 leading-relaxed">

@@ -636,7 +636,6 @@ export default function LandingPage() {
                         value={stat.value}
                         prefix={stat.prefix}
                         suffix={stat.suffix}
-                        decimals={stat.decimals || 0}
                         duration={2.5}
                       />
                     ) : (

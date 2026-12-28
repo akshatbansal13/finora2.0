@@ -30,12 +30,13 @@ export default function DocumentsPage() {
   const [company, setCompany] = useState("");
   const [reportType, setReportType] = useState(reportTypes[0]);
   const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const fetchDocs = useCallback(async () => {
     setLoading(true);
     const res = await api.documents.list();
-    if (res.success && Array.isArray(res.data)) setDocuments(res.data);
+    if (res.success && Array.isArray(res.data)) setDocuments(res.data as Document[]);
     setLoading(false);
   }, []);
 
@@ -57,22 +58,25 @@ export default function DocumentsPage() {
   async function handleUpload() {
     if (!file || !company.trim()) return;
     setUploading(true);
+    setError("");
     setUploadProgress(0);
     const interval = setInterval(() => setUploadProgress((p) => Math.min(p + 15, 90)), 200);
-    await api.documents.upload(file, company.trim(), reportType);
+    const res = await api.documents.upload(file, company.trim(), reportType);
     clearInterval(interval);
-    setUploadProgress(100);
-    setTimeout(() => {
-      setUploading(false);
-      setUploadProgress(0);
+    setUploading(false);
+    setUploadProgress(0);
+    if (res.success) {
       setFile(null);
       setCompany("");
       fetchDocs();
-    }, 500);
+    } else {
+      setError(res.message);
+    }
   }
 
   async function handleDelete(id: number) {
-    await api.documents.delete(id);
+    const res = await api.documents.delete(id);
+    setError(res.success ? "" : res.message);
     fetchDocs();
   }
 
@@ -131,6 +135,8 @@ export default function DocumentsPage() {
           </motion.div>
         )}
       </motion.div>
+
+      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
 
       {/* Document List */}
       {loading && (

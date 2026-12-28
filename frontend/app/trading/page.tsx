@@ -33,6 +33,7 @@ export default function TradingPage() {
   const [perf, setPerf] = useState<Performance | null>(null);
   const [executing, setExecuting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [error, setError] = useState("");
   const [chartData, setChartData] = useState<any[]>([]);
 
   const fetchPortfolios = useCallback(async () => {
@@ -68,38 +69,33 @@ export default function TradingPage() {
     setPriceLoading(true);
     const res = await api.market.price(ticker.trim());
     setPriceLoading(false);
-    if (res.success) setPrice(res.data as PriceData);
+    setPrice(res.success ? (res.data as PriceData) : null);
+    setError(res.success ? "" : res.message);
   }, [ticker]);
 
   useEffect(() => {
-    fetchPrice();
+    const wait = setTimeout(fetchPrice, 400); // wait for typing to stop
+    return () => clearTimeout(wait);
   }, [fetchPrice]);
 
   useEffect(() => {
-    const curr = price?.current_price || price?.regularMarketPrice;
-    if (curr) {
-      let val = curr * 0.98;
-      const data = [];
-      const now = new Date();
-      for(let i = 40; i >= 0; i--) {
-        const time = new Date(now.getTime() - i * 60000);
-        data.push({
-          time: time.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
-          price: val
-        });
-        val = val + (Math.random() - 0.48) * (curr * 0.005);
-      }
-      data.push({
-        time: now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
-        price: curr
-      });
-      setChartData(data);
-    }
-  }, [price, ticker]);
+    if (!ticker.trim()) return;
+    let current = true;
+    const wait = setTimeout(async () => {
+      const res = await api.market.history(ticker.trim(), "5d", "30m");
+      if (!current) return;
+      setChartData((res.success ? res.data : []).map((bar) => ({
+        time: new Date(bar.date).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
+        price: Number(bar.close.toFixed(2)),
+      })));
+    }, 400);
+    return () => { current = false; clearTimeout(wait); };
+  }, [ticker]);
 
   async function handleTrade() {
     if (!selectedPid || !ticker.trim() || quantity <= 0) return;
     setExecuting(true);
+    setError("");
     const res = tab === "buy"
       ? await api.trading.buy(selectedPid, ticker.trim(), quantity)
       : await api.trading.sell(selectedPid, ticker.trim(), quantity);
@@ -108,6 +104,8 @@ export default function TradingPage() {
       setSuccess(true);
       setTimeout(() => setSuccess(false), 2000);
       fetchPortfolioData();
+    } else {
+      setError(res.message);
     }
   }
 
@@ -264,7 +262,7 @@ export default function TradingPage() {
 
             <button 
               onClick={handleTrade} 
-              disabled={Boolean(executing || !selectedPid || (tab === "buy" && perf && (currentPrice * quantity) > (perf.cash_balance || 0)))} 
+              disabled={Boolean(executing || !selectedPid || !currentPrice || (tab === "buy" && perf && (currentPrice * quantity) > (perf.cash_balance || 0)))} 
               className={cn(
                 "w-full py-4 rounded-xl text-base font-bold text-white disabled:opacity-50 transition-all transform-gpu active:scale-95 flex items-center justify-center gap-2",
                 tab === "buy" ? "bg-[#34C759] hover:bg-[#34C759]/90 shadow-[0_0_20px_rgba(52,199,89,0.3)] disabled:bg-white/10 disabled:shadow-none" : "bg-[#FF453A] hover:bg-[#FF453A]/90 shadow-[0_0_20px_rgba(255,45,85,0.3)] disabled:bg-white/10 disabled:shadow-none"
@@ -273,6 +271,7 @@ export default function TradingPage() {
               {success ? <Check className="w-5 h-5" /> : tab === "buy" ? <ArrowUpRight className="w-5 h-5" /> : <ArrowDownRight className="w-5 h-5" />}
               {executing ? "Processing..." : success ? "Filled" : `${tab === "buy" ? "Buy" : "Sell"} ${ticker}`}
             </button>
+            {error && <p role="alert" className="text-xs font-semibold text-[#FF453A]">{error}</p>}
           </SpatialCard>
 
           {/* Holdings Spatial List */}

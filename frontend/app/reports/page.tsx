@@ -9,22 +9,17 @@ import SpatialCard from "@/components/SpatialCard";
 import InsightCard from "@/components/InsightCard";
 import { SkeletonCard } from "@/components/SkeletonLoader";
 import { fadeUp, staggerContainer, staggerItem } from "@/lib/animations";
-import { api } from "@/lib/api";
+import { api, type Report, type ReportSummary } from "@/lib/api";
 
-interface ReportData {
-  markdown_report?: string;
-  report?: string;
-  [key: string]: any;
-}
 
 export default function ReportsPage() {
   const [ticker, setTicker] = useState("");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState<ReportData | null>(null);
+  const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const [recentReports, setRecentReports] = useState<any[]>([]);
+  const [recentReports, setRecentReports] = useState<ReportSummary[]>([]);
 
   useEffect(() => {
     async function fetchRecent() {
@@ -39,24 +34,26 @@ export default function ReportsPage() {
     setLoading(true);
     setError("");
     setReport(null);
-    const res = await api.analysis.report(ticker.trim(), query.trim() || `Full investment analysis for ${ticker}`);
+    const res = await api.analysis.report(ticker.trim(), query.trim());
     setLoading(false);
     if (res.success) {
-      setReport(res.data as ReportData);
+      setReport(res.data);
+      const recent = await api.analysis.recentReports();
+      if (recent.success) setRecentReports(recent.data);
     } else {
       setError(res.message || "Failed to generate report");
     }
   }
 
   function handleCopy() {
-    const content = report?.markdown_report || report?.report || (report ? JSON.stringify(report, null, 2) : "");
+    const content = report?.report ?? "";
     navigator.clipboard.writeText(content);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
 
   function handleDownload() {
-    const content = report?.markdown_report || report?.report || (report ? JSON.stringify(report, null, 2) : "");
+    const content = report?.report ?? "";
     const blob = new Blob([content], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -66,19 +63,20 @@ export default function ReportsPage() {
     URL.revokeObjectURL(url);
   }
 
-  function handleOpenRecent(r: any) {
-    setTicker(r.company);
-    setQuery("");
-    setReport({
-      company: r.company,
-      recommendation: r.recommendation,
-      confidence: r.confidence || 85,
-      report: r.report
-    });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  async function handleOpenRecent(id: number) {
+    setError("");
+    const res = await api.analysis.get(id);
+    if (res.success) {
+      setTicker(res.data.company);
+      setQuery("");
+      setReport(res.data);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      setError(res.message);
+    }
   }
 
-  const reportContent = report?.markdown_report || report?.report || (report ? JSON.stringify(report, null, 2) : "");
+  const reportContent = report?.report ?? "";
 
   return (
     <PageTransition className="space-y-6">
@@ -132,8 +130,8 @@ export default function ReportsPage() {
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-xl bg-emerald-500/10"><FileText className="w-4 h-4 text-emerald-400" /></div>
               <div>
-                <p className="text-sm font-semibold text-white">{ticker} Investment Report</p>
-                <p className="text-xs text-muted-foreground">Generated {new Date().toLocaleDateString()}</p>
+                <p className="text-sm font-semibold text-white">{report.company} Investment Report</p>
+                <p className="text-xs text-muted-foreground">{report.recommendation}{report.confidence !== null && `, ${report.confidence}% confidence`}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -187,8 +185,8 @@ export default function ReportsPage() {
             <h3 className="text-lg font-semibold tracking-tight font-[family-name:var(--font-outfit)]">Recent Reports Generated</h3>
           </div>
           <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {recentReports.length > 0 ? recentReports.map((r: any, i: number) => (
-              <InsightCard key={r.id || i} report={r} index={i} onClick={() => handleOpenRecent(r)} />
+            {recentReports.length > 0 ? recentReports.map((r, i) => (
+              <InsightCard key={r.id || i} report={r} index={i} onClick={() => handleOpenRecent(r.id)} />
             )) : (
               <div className="col-span-3 text-center text-muted-foreground text-sm py-8">
                 Generate a report above to see recent reports here.

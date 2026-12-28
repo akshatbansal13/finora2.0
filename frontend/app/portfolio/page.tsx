@@ -55,10 +55,11 @@ export default function PortfolioPage() {
     setSelected(p);
     setLoadingDetail(true);
     try {
-      const [pRes, hRes, rRes] = await Promise.all([
+      const [pRes, hRes, rRes, curveRes] = await Promise.all([
         api.portfolio.performance(p.id),
         api.trading.history(p.id),
-        api.analysis.recentReports()
+        api.analysis.recentReports(),
+        api.portfolio.history(p.id)
       ]);
 
       if (pRes.success && pRes.data) {
@@ -73,25 +74,7 @@ export default function PortfolioPage() {
           setReports(Array.isArray(rRes.data) ? (rRes.data as any[]) : []);
         }
 
-        // Generate Performance Chart Data
-        const initialBal = p.initial_balance || 100000;
-        let cData = [];
-        if (hist.length > 0) {
-          const sortedHist = [...hist].sort((a: any, b: any) => new Date(a.transaction_date).getTime() - new Date(b.transaction_date).getTime());
-          cData.push({ date: "Start", value: initialBal });
-          let runningBal = initialBal;
-          sortedHist.forEach((t: any) => {
-            const dt = new Date(t.transaction_date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-            cData.push({ date: dt, value: runningBal });
-          });
-          cData.push({ date: "Today", value: pd.current_portfolio_value || initialBal });
-        } else {
-          cData = [
-            { date: "Start", value: initialBal },
-            { date: "Today", value: pd.current_portfolio_value || initialBal }
-          ];
-        }
-        setChartData(cData);
+        setChartData(curveRes.success ? curveRes.data : []);
       } else {
         console.error("Failed to load portfolio performance:", pRes.message);
       }
