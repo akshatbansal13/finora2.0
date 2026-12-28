@@ -107,7 +107,7 @@ class PaperTradingService:
         holding = db.query(Holding).filter(Holding.portfolio_id == portfolio.id, Holding.ticker == ticker).first()
         held = holding.quantity if holding else 0
         if held < quantity:
-            raise AppError(f"You hold {held:g} shares of {ticker}, so you cannot sell {quantity:g}.")
+            raise AppError(f"You hold {held:g} of {ticker}, so you cannot sell {quantity:g}.")
             
         total_revenue = current_price * quantity
         

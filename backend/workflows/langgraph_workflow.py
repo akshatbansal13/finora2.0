@@ -88,11 +88,11 @@ def router(state: State) -> dict:
         "relevant": {"type": "noul", "instructions": "Could this question be answered by researching the company as an investment?"},
         "focus": {"type": "choice", "instructions": "Which kind of evidence matters most for this question?", "criteria": {
             "fundamentals": "Financial results, valuation, debt or dividends", "filings": "What the company's own reports say",
-            "news": "Recent news or upcoming events", "market": "Share price, trend, volatility or risk", "everything": "A general view of the company",
+            "news": "Recent news or upcoming events", "market": "Stock price, trend, volatility or risk", "everything": "A general view of the company",
         }},
     })
     if answers.get("relevant", {}).get("noul", 1) < 0.15:
-        raise AppError(f"That question does not look related to {state['ticker']}. Ask about the company or its shares.")
+        raise AppError(f"That question does not look related to {state['ticker']}. Ask about the company or its stock.")
     if focus := answers.get("focus", {}).get("choice"):
         return {"focus": focus}
     scores = {name: sum(word in question.lower() for word in words) for name, words in FOCUS_WORDS.items()}

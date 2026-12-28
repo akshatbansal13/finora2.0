@@ -107,7 +107,7 @@ def market(data: dict) -> Evidence:
             risk = risk_metrics(pd.Series(closes))
             evidence["market.volatility"] = f"Annualised volatility over the past year: {risk['volatility_pct']:.1f}%"
             evidence["market.drawdown"] = f"Largest fall from a peak over the past year: {abs(risk['max_drawdown_pct']):.1f}%"
-            evidence["market.value_at_risk"] = f"On the worst 5% of days in the past year the share price fell by {risk['var_95_pct']:.1f}% or more"
+            evidence["market.value_at_risk"] = f"On the worst 5% of days in the past year the stock price fell by {risk['var_95_pct']:.1f}% or more"
     if stats.get("beta") is not None:
         evidence["market.beta"] = f"Beta: {stats['beta']:.2f}, where 1.00 moves in line with the market"
     return evidence
