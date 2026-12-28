@@ -61,37 +61,39 @@ export default function PortfolioPage() {
         api.analysis.recentReports()
       ]);
 
-      if (pRes.success) {
-        const pd = pRes.data;
+      if (pRes.success && pRes.data) {
+        const pd = pRes.data as any;
         setPerf(pd);
         setHoldings(pd.diversification || []);
         
-        const hist = hRes.success ? hRes.data : [];
+        const hist = (hRes.success && Array.isArray(hRes.data)) ? (hRes.data as any[]) : [];
         setHistory(hist.slice(0, 10)); // Top 10 recent
         
-        if (rRes.success) {
-          setReports(rRes.data || []);
+        if (rRes.success && rRes.data) {
+          setReports(Array.isArray(rRes.data) ? (rRes.data as any[]) : []);
         }
 
         // Generate Performance Chart Data
         const initialBal = p.initial_balance || 100000;
         let cData = [];
         if (hist.length > 0) {
-          const sortedHist = [...hist].sort((a, b) => new Date(a.transaction_date).getTime() - new Date(b.transaction_date).getTime());
+          const sortedHist = [...hist].sort((a: any, b: any) => new Date(a.transaction_date).getTime() - new Date(b.transaction_date).getTime());
           cData.push({ date: "Start", value: initialBal });
           let runningBal = initialBal;
-          sortedHist.forEach(t => {
+          sortedHist.forEach((t: any) => {
             const dt = new Date(t.transaction_date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
             cData.push({ date: dt, value: runningBal });
           });
-          cData.push({ date: "Today", value: pd.current_portfolio_value });
+          cData.push({ date: "Today", value: pd.current_portfolio_value || initialBal });
         } else {
           cData = [
             { date: "Start", value: initialBal },
-            { date: "Today", value: pd.current_portfolio_value }
+            { date: "Today", value: pd.current_portfolio_value || initialBal }
           ];
         }
         setChartData(cData);
+      } else {
+        console.error("Failed to load portfolio performance:", pRes.message);
       }
     } catch (err) {
       console.error(err);

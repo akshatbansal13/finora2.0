@@ -5,10 +5,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, ArrowUpRight, ArrowDownRight, Target } from "lucide-react";
 import PageTransition from "@/components/PageTransition";
 import SpatialCard from "@/components/SpatialCard";
-import ComparisonChart from "@/components/charts/ComparisonChart";
+import dynamic from "next/dynamic";
 import { SkeletonCard, SkeletonChart } from "@/components/SkeletonLoader";
 import { fadeUp, staggerContainer, staggerItem } from "@/lib/animations";
 import { api } from "@/lib/api";
+
+const ComparisonChart = dynamic(() => import("@/components/charts/ComparisonChart"), { ssr: false });
 
 const strategies = [
   { key: "max_sharpe", label: "Max Sharpe", desc: "Highest risk-adjusted return" },
@@ -65,8 +67,8 @@ export default function OptimizationPage() {
     (async () => {
       const res = await api.portfolio.list();
       if (res.success && Array.isArray(res.data)) {
-        setPortfolios(res.data);
-        if (res.data.length > 0) setSelectedPid(res.data[0].id);
+        setPortfolios(res.data as Portfolio[]);
+        if (res.data.length > 0) setSelectedPid((res.data[0] as Portfolio).id);
       }
     })();
   }, []);

@@ -264,7 +264,7 @@ export default function TradingPage() {
 
             <button 
               onClick={handleTrade} 
-              disabled={executing || !selectedPid || (tab === "buy" && perf && (currentPrice * quantity) > (perf.cash_balance || 0))} 
+              disabled={Boolean(executing || !selectedPid || (tab === "buy" && perf && (currentPrice * quantity) > (perf.cash_balance || 0)))} 
               className={cn(
                 "w-full py-4 rounded-xl text-base font-bold text-white disabled:opacity-50 transition-all transform-gpu active:scale-95 flex items-center justify-center gap-2",
                 tab === "buy" ? "bg-[#34C759] hover:bg-[#34C759]/90 shadow-[0_0_20px_rgba(52,199,89,0.3)] disabled:bg-white/10 disabled:shadow-none" : "bg-[#FF453A] hover:bg-[#FF453A]/90 shadow-[0_0_20px_rgba(255,45,85,0.3)] disabled:bg-white/10 disabled:shadow-none"

@@ -250,7 +250,6 @@ class MarketDataService:
 
         try:
             # yfinance provides a `.news` property which uses Yahoo Finance
-            # This avoids needing a separate API key for Phase 4
             news_items = yf.Ticker(ticker).news
             
             result = []
@@ -313,7 +312,7 @@ class MarketDataService:
 
     def get_news_hub_data(self) -> Dict[str, Any]:
         """Fetches market news, true gainers/losers, and generates Groq sentiment."""
-        cache_key = "news_hub_data_v4"
+        cache_key = "news_hub_data_v7"
         cached = self._get_cache(cache_key)
         if cached:
             return cached
@@ -330,30 +329,39 @@ class MarketDataService:
             gainers = []
             losers = []
             try:
-                data = yf.download(indian_tickers, period='2d', progress=False)
-                if not data.empty and 'Close' in data:
-                    closes = data['Close']
-                    if len(closes) >= 2:
+                data = yf.download(indian_tickers, period='2d', progress=False, auto_adjust=True)
+                if not data.empty:
+                    # Handle both MultiIndex (multi-ticker) and flat (single-ticker) columns
+                    if isinstance(data.columns, pd.MultiIndex):
+                        closes = data['Close']
+                    elif 'Close' in data.columns:
+                        closes = data[['Close']]
+                    else:
+                        closes = pd.DataFrame()
+
+                    if not closes.empty and len(closes) >= 2:
                         prev_close = closes.iloc[-2]
                         curr_close = closes.iloc[-1]
-                        
+
                         performance = []
                         for ticker in indian_tickers:
-                            if pd.notna(prev_close[ticker]) and pd.notna(curr_close[ticker]):
-                                px = curr_close[ticker]
-                                change = px - prev_close[ticker]
-                                pct = (change / prev_close[ticker]) * 100
-                                performance.append({
-                                    "ticker": ticker.replace('.NS', ''),
-                                    "name": ticker.replace('.NS', ''),
-                                    "price": float(px),
-                                    "change_percent": float(pct)
-                                })
-                        
+                            try:
+                                prev = prev_close[ticker]
+                                curr = curr_close[ticker]
+                                if pd.notna(prev) and pd.notna(curr) and float(prev) > 0:
+                                    pct = ((float(curr) - float(prev)) / float(prev)) * 100
+                                    performance.append({
+                                        "ticker": ticker.replace('.NS', ''),
+                                        "name": ticker.replace('.NS', ''),
+                                        "price": round(float(curr), 2),
+                                        "change_percent": round(float(pct), 2)
+                                    })
+                            except (KeyError, TypeError, ValueError):
+                                continue
+
                         performance.sort(key=lambda x: x["change_percent"], reverse=True)
                         gainers = performance[:5]
-                        losers = performance[-5:]
-                        losers.sort(key=lambda x: x["change_percent"]) # Most negative first
+                        losers = sorted(performance, key=lambda x: x["change_percent"])[:5]
             except Exception as e:
                 print(f"Yfinance screener error: {e}")
 
@@ -370,44 +378,59 @@ class MarketDataService:
                 market_news_raw = []
                 
             news_items = []
-            for item in market_news_raw[:10]:
-                content = item.get("content", item) # Handle nested content object
-                title = content.get("title")
-                if not title:
-                    continue
-                    
-                import datetime
-                pub_date_raw = content.get("pubDate")
-                if pub_date_raw:
+            for item in market_news_raw[:12]:
+                try:
+                    # Try nested content object first (newer yfinance >=0.2.x)
+                    content = item.get("content", {}) or {}
+                    title = content.get("title") or item.get("title", "")
+                    if not title:
+                        continue
+
+                    import datetime
+                    # Date: try nested pubDate string, then flat providerPublishTime int
+                    pub_date_raw = content.get("pubDate") or item.get("providerPublishTime", 0)
                     try:
-                        if isinstance(pub_date_raw, str):
+                        if isinstance(pub_date_raw, str) and pub_date_raw:
                             pub_date = pub_date_raw
+                        elif isinstance(pub_date_raw, (int, float)) and pub_date_raw > 0:
+                            pub_date = datetime.datetime.fromtimestamp(pub_date_raw).strftime("%Y-%m-%d %H:%M")
                         else:
-                            pub_date = datetime.datetime.fromtimestamp(pub_date_raw).strftime("%Y-%m-%d %H:%M:%S")
-                    except:
-                        pub_date = str(pub_date_raw)
-                else:
-                    pub_date = "Recent"
+                            pub_date = "Recent"
+                    except Exception:
+                        pub_date = "Recent"
 
-                # Extract thumbnail
-                thumbnail_url = ""
-                thumbnail = content.get("thumbnail", {})
-                if thumbnail:
-                    resolutions = thumbnail.get("resolutions", [])
-                    if resolutions:
-                        # Grab the first resolution (often 170x128 or similar)
-                        thumbnail_url = resolutions[-1].get("url") if len(resolutions) > 1 else resolutions[0].get("url")
-                    else:
-                        thumbnail_url = thumbnail.get("originalUrl", "")
+                    # URL
+                    canonical = content.get("canonicalUrl") or {}
+                    url = (canonical.get("url") if isinstance(canonical, dict) else "") or item.get("link", "")
 
-                news_items.append({
-                    "title": title,
-                    "description": content.get("summary", ""),
-                    "source": content.get("provider", {}).get("displayName", "Yahoo Finance"),
-                    "published_date": pub_date,
-                    "url": content.get("canonicalUrl", {}).get("url", ""),
-                    "thumbnail": thumbnail_url
-                })
+                    # Source
+                    provider = content.get("provider") or {}
+                    source = (provider.get("displayName") if isinstance(provider, dict) else "") or item.get("publisher", "Yahoo Finance")
+
+                    # Summary / description
+                    description = content.get("summary", "") or item.get("summary", "")
+
+                    # Thumbnail
+                    thumbnail_url = ""
+                    thumbnail = content.get("thumbnail") or item.get("thumbnail")
+                    if isinstance(thumbnail, dict):
+                        resolutions = thumbnail.get("resolutions", [])
+                        if resolutions:
+                            thumbnail_url = resolutions[-1].get("url", "") if len(resolutions) > 1 else resolutions[0].get("url", "")
+                        else:
+                            thumbnail_url = thumbnail.get("originalUrl", "")
+
+                    news_items.append({
+                        "title": title,
+                        "description": description,
+                        "source": source,
+                        "published_date": pub_date,
+                        "url": url,
+                        "thumbnail": thumbnail_url
+                    })
+                except Exception as item_err:
+                    print(f"Error parsing news item: {item_err}")
+                    continue
 
             # 3. Generate Summary using Groq
             from langchain_groq import ChatGroq
@@ -425,7 +448,7 @@ class MarketDataService:
             sentiment = "NEUTRAL"
             if groq_key and news_items:
                 try:
-                    llm = ChatGroq(temperature=0.2, groq_api_key=groq_key, model_name="llama-3.1-8b-instant")
+                    llm = ChatGroq(temperature=0.2, groq_api_key=groq_key, model_name="llama-3.3-70b-versatile")
                     news_text = "\n".join([f"- {n['title']}: {n['description']}" for n in news_items[:5]])
                     prompt = f"Analyze these financial news headlines and summarize them into a 3-sentence market sentiment report. You must format your exact response like this: SENTIMENT|SUMMARY\nWhere SENTIMENT is strictly one of [BULLISH, BEARISH, NEUTRAL]. Do not include any conversational filler, introductory phrases (like 'Here is a summary'), or greetings. Output only the requested format.\n\nNews:\n{news_text}"
                     response = llm.invoke(prompt)
@@ -464,7 +487,7 @@ class MarketDataService:
             }
             
             # Bump cache key to force refresh
-            self._set_cache("news_hub_data_v6", data, 900)
+            self._set_cache("news_hub_data_v7", data, 900)
             return data
             
         except Exception as e:
