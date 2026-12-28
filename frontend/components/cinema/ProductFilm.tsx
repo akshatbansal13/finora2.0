@@ -9,8 +9,8 @@ import prices from "./prices.json";
 /* Kept in step with CUT in film.ts, which is not imported here so that three.js loads only when needed. */
 const SCENES: { from: number; to: number; center?: boolean; title: string; text: ReactNode }[] = [
   { from: 0, to: 0.22, center: true, title: "The market, one year deep", text: `Every tower is a real closing price, from Apple to Reliance. Data to ${new Date(prices.asOf).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}.` },
-  { from: 0.42, to: 0.55, title: "All of it in one place", text: "US and Indian shares, live prices, your portfolio and your research." },
-  { from: 0.58, to: 0.665, title: "Research that argues with itself", text: "One side makes the case for a share and another makes the case against. Every number is checked against its source before you read it." },
+  { from: 0.42, to: 0.55, title: "All of it in one place", text: "US and Indian stocks, live prices, your portfolio and your research." },
+  { from: 0.58, to: 0.665, title: "Research that argues with itself", text: "One side makes the case for a stock and another makes the case against. Every number is checked against its source before you read it." },
   { from: 0.7, to: 0.785, title: "Ask the annual report", text: "Upload a filing and ask in plain words. The answer comes with the page it was read from." },
   { from: 0.82, to: 0.9, title: "Practise with live prices", text: "Trade with paper money, test a strategy on past years and see the risk before it is real." },
 ];

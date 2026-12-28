@@ -1,24 +1,32 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { MotionConfig } from "framer-motion";
-import TopBar from "@/components/TopBar";
-import Dock from "@/components/Dock";
-import EnvironmentBackground from "@/components/EnvironmentBackground";
+import { motion, MotionConfig } from "framer-motion";
+import Nav from "@/components/app/Nav";
 
-/** Full-screen pages with no app chrome. They are always dark, whatever theme the app uses. */
+/** Full-screen pages with their own look, outside the app shell. */
 const CINEMA = ["/", "/film"];
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
-  const cinema = CINEMA.includes(usePathname());
+  const path = usePathname();
   return (
     <MotionConfig reducedMotion="user">
-      <div className={cinema ? "dark bg-background text-foreground" : ""}>
-        <EnvironmentBackground />
-        {!cinema && <TopBar />}
-        <main className={cinema ? "" : "relative z-10 mx-auto max-w-[1440px] px-4 pb-36 pt-24 sm:px-6"}>{children}</main>
-        {!cinema && <Dock />}
-      </div>
+      {CINEMA.includes(path) ? (
+        <main>{children}</main>
+      ) : (
+        <div className="min-h-screen lg:grid lg:grid-cols-[15rem_1fr]">
+          <Nav path={path} />
+          <motion.main
+            key={path}
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="mx-auto w-full min-w-0 max-w-[76rem] px-4 pb-20 pt-7 sm:px-8 lg:pt-12"
+          >
+            {children}
+          </motion.main>
+        </div>
+      )}
     </MotionConfig>
   );
 }

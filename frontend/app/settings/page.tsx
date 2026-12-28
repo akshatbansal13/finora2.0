@@ -1,124 +1,80 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
-import { Globe, Info, Sparkles, ExternalLink } from "lucide-react";
-import PageTransition from "@/components/PageTransition";
-import SpatialCard from "@/components/SpatialCard";
-import { fadeUp } from "@/lib/animations";
 import { api, API_BASE, type Health } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { PageHead } from "@/components/app/ui";
 
-const tabs = [
-  { key: "api", label: "API", icon: Globe },
-  { key: "about", label: "About", icon: Info },
-];
+const STACK = "Next.js, React, TypeScript, Tailwind CSS, Framer Motion, three.js, FastAPI, SQLAlchemy, PostgreSQL, Redis, Qdrant, LangGraph, OpenRouter, Hugging Face and PyPortfolioOpt";
 
-const techStack = [
-  "Next.js 16", "React 19", "TypeScript", "Tailwind CSS v4", "Framer Motion",
-  "FastAPI", "SQLAlchemy", "PostgreSQL", "Redis", "Qdrant",
-  "LangGraph", "OpenRouter", "HuggingFace", "PyPortfolioOpt",
-];
+const root = () => document.documentElement;
+const watch = (changed: () => void) => {
+  const observer = new MutationObserver(changed);
+  observer.observe(root(), { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+};
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState("api");
   const [health, setHealth] = useState<{ loaded: boolean; data: Health | null }>({ loaded: false, data: null });
+  const dark = useSyncExternalStore(watch, () => root().classList.contains("dark"), () => false);
 
-  useEffect(() => {
-    api.health().then((res) => setHealth({ loaded: true, data: res.success ? res.data : null }));
-  }, []);
+  useEffect(() => { void api.health().then((res) => setHealth({ loaded: true, data: res.success ? res.data : null })); }, []);
 
-  const services: [string, boolean, string][] = health.data ? [
-    ["Database", health.data.database, health.data.database ? health.data.database_kind : "Not reachable"],
-    ["AI model", health.data.ai_key, health.data.ai_key ? health.data.ai_model : "Add OPENROUTER_API_KEY to .env"],
-    ["SEC filing import", health.data.sec_import, health.data.sec_import ? "Ready" : "Add SEC_USER_AGENT to .env"],
-  ] : [];
+  function setTheme(next: "light" | "dark") {
+    root().classList.toggle("dark", next === "dark");
+    try { localStorage.setItem("finora.theme", next); } catch {} // storage blocked: lasts until the page is reloaded
+  }
+
+  const h = health.data;
+  const rows: [string, boolean, string][] = [
+    ["Server", !!h, h ? "Connected" : health.loaded ? "Not reachable" : "Checking"],
+    ...(h ? [
+      ["Database", h.database, h.database ? h.database_kind : "Not reachable"],
+      ["AI model", h.ai_key, h.ai_key ? h.ai_model : "Add OPENROUTER_API_KEY to .env"],
+      ["SEC filing import", h.sec_import, h.sec_import ? "Ready" : "Add SEC_USER_AGENT to .env"],
+    ] satisfies [string, boolean, string][] : []),
+  ];
 
   return (
-    <PageTransition className="space-y-6">
-      {/* Header */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible">
-        <h1 className="page-title">Settings</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Connection status and app details</p>
-      </motion.div>
+    <>
+      <PageHead title="Settings" />
+      <div className="max-w-3xl space-y-5">
+        <section className="panel flex flex-wrap items-center justify-between gap-5">
+          <h2 className="text-2xl font-semibold">Theme</h2>
+          <div role="group" aria-label="Theme" className="grid grid-cols-2 rounded-lg bg-raised p-1">
+            {(["light", "dark"] as const).map((t) => {
+              const on = (t === "dark") === dark;
+              return (
+                <button key={t} type="button" aria-pressed={on} onClick={() => setTheme(t)} className={cn("relative min-h-10 min-w-24 rounded-md font-medium", !on && "text-muted")}>
+                  {on && <motion.span layoutId="theme" transition={{ type: "spring", stiffness: 420, damping: 38 }} className="absolute inset-0 rounded-md bg-surface" />}
+                  <span className="relative">{t === "light" ? "Light" : "Dark"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-      {/* Tabs */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible" transition={{ delay: 0.1 }}>
-        <div className="flex gap-1 p-1 rounded-xl glass w-fit">
-          {tabs.map((tab) => (
-            <button key={tab.key} onClick={() => setActiveTab(tab.key)} className="relative px-4 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer">
-              {activeTab === tab.key && (
-                <motion.div layoutId="settings-tab" className="absolute inset-0 bg-foreground/[0.08] rounded-lg" transition={{ type: "spring", stiffness: 300, damping: 30 }} />
-              )}
-              <span className={`relative z-10 flex items-center gap-1.5 ${activeTab === tab.key ? "text-foreground" : "text-muted-foreground"}`}>
-                <tab.icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </span>
-            </button>
-          ))}
-        </div>
-      </motion.div>
+        <section className="panel">
+          <h2 className="mb-3 text-2xl font-semibold">Connection</h2>
+          <dl className="divide-y divide-line">
+            {rows.map(([name, ok, detail]) => (
+              <div key={name} className="flex flex-wrap items-baseline justify-between gap-x-6 py-3">
+                <dt>{name}</dt>
+                <dd className={cn("font-medium", ok ? "" : name === "Server" && health.loaded ? "text-down" : name === "Server" ? "text-muted" : "text-warn")}>{detail}</dd>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 py-3"><dt>Address</dt><dd className="break-all font-medium">{API_BASE}</dd></div>
+          </dl>
+          <a href={`${API_BASE}/docs`} target="_blank" rel="noopener noreferrer" className="btn-quiet mt-4">Open the API guide</a>
+        </section>
 
-      {/* API */}
-      {activeTab === "api" && (
-        <motion.div key="api" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-          <SpatialCard hoverGlow="cyan">
-            <h3 className="text-sm font-semibold text-foreground mb-4">Backend Configuration</h3>
-            <div className="space-y-4">
-              <div>
-                <label className="text-xs text-muted-foreground mb-1.5 block">API Endpoint</label>
-                <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-foreground/[0.03] border border-foreground/[0.04]">
-                  <code className="text-sm text-up font-mono">{API_BASE}</code>
-                  <div className="ml-auto flex items-center gap-1.5">
-                    <div className={`w-2 h-2 rounded-full ${health.data ? "bg-up" : health.loaded ? "bg-down" : "bg-foreground/30"}`} />
-                    <span className={`text-xs ${health.data ? "text-up" : health.loaded ? "text-down" : "text-muted-foreground"}`}>{health.data ? "Connected" : health.loaded ? "Not reachable" : "Checking"}</span>
-                  </div>
-                </div>
-              </div>
-              {services.map(([name, ok, detail]) => (
-                <div key={name} className="flex items-center justify-between gap-4 text-sm">
-                  <span className="text-foreground">{name}</span>
-                  <span className={ok ? "text-up" : "text-warn"}>{detail}</span>
-                </div>
-              ))}
-              <div>
-                <label className="text-xs text-muted-foreground mb-1.5 block">API Documentation</label>
-                <a href={`${API_BASE}/docs`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm text-brand hover:text-brand transition-colors">
-                  <ExternalLink className="w-3.5 h-3.5" /> Open Swagger UI
-                </a>
-              </div>
-            </div>
-          </SpatialCard>
-        </motion.div>
-      )}
-
-      {/* About */}
-      {activeTab === "about" && (
-        <motion.div key="about" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-          <SpatialCard hoverGlow="purple">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-12 h-12 rounded-xl bg-brand text-brand-ink flex items-center justify-center">
-                <Sparkles className="w-6 h-6 text-foreground" />
-              </div>
-              <div>
-                <p className="text-lg font-bold text-foreground">Finora</p>
-                <p className="text-xs text-muted-foreground">Version 2.0.0</p>
-              </div>
-            </div>
-            <p className="text-sm text-foreground/60 mb-1 leading-relaxed">
-              AI-powered multi-agent investment research platform combining quantitative finance, retrieval-augmented generation, and LangGraph orchestration.
-            </p>
-            <p className="text-sm text-foreground/60 mb-8 leading-relaxed">Created by Akshat Bansal :)</p>
-            <div>
-              <p className="text-xs text-muted-foreground mb-3 font-medium uppercase tracking-wider">Technology Stack</p>
-              <div className="flex flex-wrap gap-2">
-                {techStack.map((t) => (
-                  <span key={t} className="px-2.5 py-1 rounded-lg text-xs font-medium glass text-muted-foreground">{t}</span>
-                ))}
-              </div>
-            </div>
-          </SpatialCard>
-        </motion.div>
-      )}
-    </PageTransition>
+        <section className="panel">
+          <h2 className="text-2xl font-semibold">About Finora</h2>
+          <p className="mt-3 leading-relaxed">Version 2.0.0, created by Akshat Bansal. Finora researches stocks with a group of AI agents that must cite a source for what they say.</p>
+          <p className="mt-3 leading-relaxed text-muted">Built with {STACK}.</p>
+        </section>
+      </div>
+    </>
   );
 }

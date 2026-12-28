@@ -1,200 +1,159 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
-import { FileText, Sparkles, Copy, Check, Download, Search } from "lucide-react";
-import PageTransition from "@/components/PageTransition";
-import SpatialCard from "@/components/SpatialCard";
-import InsightCard from "@/components/InsightCard";
-import { SkeletonCard } from "@/components/SkeletonLoader";
-import { fadeUp, staggerContainer, staggerItem } from "@/lib/animations";
+import { motion } from "framer-motion";
+import { Check, Copy, Download } from "lucide-react";
 import { api, type Report, type ReportSummary } from "@/lib/api";
-
+import { day } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Label, PageHead, Problem, Reveal, Skeleton, Working } from "@/components/app/ui";
 
 export default function ReportsPage() {
+  return <Suspense fallback={<PageHead title="Research" />}><Research /></Suspense>;
+}
+
+function Research() {
+  const asked = Number(useSearchParams().get("id")) || null;
   const [ticker, setTicker] = useState("");
-  const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState<"" | "writing" | "opening">("");
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [recentReports, setRecentReports] = useState<ReportSummary[]>([]);
+  const [recent, setRecent] = useState<ReportSummary[] | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const latest = useRef(0); // only the newest request may change the page
 
-  useEffect(() => {
-    async function fetchRecent() {
-      const res = await api.analysis.recentReports();
-      if (res.success) setRecentReports(res.data);
-    }
-    fetchRecent();
-  }, []);
+  async function loadRecent() {
+    const res = await api.analysis.recentReports();
+    setRecent(res.success ? res.data : []);
+  }
 
-  async function handleGenerate() {
-    if (!ticker.trim()) return;
-    setLoading(true);
+  async function show(kind: "writing" | "opening", request: () => ReturnType<typeof api.analysis.get>) {
+    const mine = ++latest.current;
+    setBusy(kind);
     setError("");
     setReport(null);
-    const res = await api.analysis.report(ticker.trim(), query.trim());
-    setLoading(false);
-    if (res.success) {
-      setReport(res.data);
-      const recent = await api.analysis.recentReports();
-      if (recent.success) setRecentReports(recent.data);
-    } else {
-      setError(res.message || "Failed to generate report");
-    }
+    const res = await request();
+    if (mine !== latest.current) return;
+    setBusy("");
+    if (res.success) setReport(res.data);
+    else setError(res.message || "The report could not be loaded.");
   }
 
-  function handleCopy() {
-    const content = report?.report ?? "";
-    navigator.clipboard.writeText(content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  useEffect(() => { void (async () => { await loadRecent(); })(); }, []);
+  useEffect(() => {
+    if (asked) void (async () => { await show("opening", () => api.analysis.get(asked)); })();
+  }, [asked]);
+
+  async function write(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ticker.trim() || busy === "writing") return;
+    await show("writing", () => api.analysis.report(ticker.trim(), question.trim()));
+    await loadRecent();
   }
 
-  function handleDownload() {
-    const content = report?.report ?? "";
-    const blob = new Blob([content], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
+  return (
+    <>
+      <PageHead title="Research" />
+      <form onSubmit={write} className="panel grid items-end gap-4 md:grid-cols-[11rem_1fr_auto]">
+        <Label text="Ticker"><input required maxLength={20} value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} placeholder="AAPL" autoComplete="off" spellCheck={false} className="field" /></Label>
+        <Label text="Your question (optional)"><input maxLength={500} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Is the debt a problem?" className="field" /></Label>
+        <button disabled={busy === "writing" || !ticker.trim()} className="btn">{busy === "writing" ? "Writing" : "Write the report"}</button>
+      </form>
+
+      <div ref={top} className="scroll-mt-6 pt-5">
+        {busy === "writing" && <div className="panel"><Working label="Reading the figures, arguing both sides and checking the sources. This can take a minute." /></div>}
+        {busy === "opening" && <Skeleton className="h-96" />}
+        <Problem>{error}</Problem>
+        {report && <ReportView key={report.id} report={report} />}
+      </div>
+
+      <Reveal className="mt-14">
+        <h2 className="mb-3 text-2xl font-semibold">Latest reports</h2>
+        {!recent ? <Skeleton className="h-24" /> : recent.length ? (
+          <ul className="divide-y divide-line border-y border-line">
+            {recent.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  aria-current={report?.id === r.id || undefined}
+                  onClick={() => { void show("opening", () => api.analysis.get(r.id)); top.current?.scrollIntoView(); }}
+                  className={cn("grid w-full grid-cols-[1fr_auto] items-baseline gap-x-6 py-4 text-left transition-[padding] duration-300 hover:pl-2 sm:grid-cols-[1fr_12rem_8rem]", report?.id === r.id && "font-semibold")}
+                >
+                  <span className="text-lg">{r.company_name ?? r.company}</span>
+                  <span className="text-right sm:text-left">{r.recommendation}{r.confidence !== null && `, ${r.confidence}% confidence`}</span>
+                  <span className="font-normal text-muted sm:text-right">{day(r.date)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-muted">Reports you create will be listed here.</p>}
+      </Reveal>
+    </>
+  );
+}
+
+function ReportView({ report }: { report: Report }) {
+  const [copied, setCopied] = useState(false);
+  const [source, setSource] = useState<number | null>(null);
+  const known = new Set(report.citations?.map((c) => c.number));
+  // "[3]" in the text becomes a link to source 3. Other brackets are left alone.
+  const text = report.report.replace(/\[(\d+)\](?!\()/g, (all, n) => (known.has(Number(n)) ? `[${n}](#source-${n})` : all));
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(report.report);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {} // the browser refused; the button keeps saying Copy
+  }
+
+  function download() {
+    const url = URL.createObjectURL(new Blob([report.report], { type: "text/markdown" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `finora-report-${ticker.toLowerCase()}.md`;
+    a.download = `finora-report-${report.company.toLowerCase()}.md`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  async function handleOpenRecent(id: number) {
-    setError("");
-    const res = await api.analysis.get(id);
-    if (res.success) {
-      setTicker(res.data.company);
-      setQuery("");
-      setReport(res.data);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    } else {
-      setError(res.message);
-    }
-  }
-
-  const reportContent = report?.report ?? "";
-
   return (
-    <PageTransition className="space-y-6">
-      {/* Header */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible">
-        <h1 className="page-title">Investment Reports</h1>
-        <p className="text-muted-foreground mt-1 text-sm">AI-generated research reports</p>
-      </motion.div>
-
-      {/* Generator */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible" transition={{ delay: 0.1 }} className="glass rounded-2xl p-6">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input type="text" placeholder="Ticker (e.g., AAPL)" value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === "Enter" && handleGenerate()} className="w-full pl-10 pr-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand/30 transition-all" />
-          </div>
-          <input type="text" placeholder="Custom query (optional)" value={query} onChange={(e) => setQuery(e.target.value)} className="flex-1 px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand/20 transition-all" />
-          <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={handleGenerate} disabled={loading || !ticker.trim()} className="px-6 py-3 rounded-xl bg-brand text-brand-ink text-sm font-semibold disabled:opacity-50 cursor-pointer">
-            <span className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4" />
-              {loading ? "Generating..." : "Generate"}
-            </span>
-          </motion.button>
+    <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }} className="grid items-start gap-5 lg:grid-cols-[1fr_20rem]">
+      <article className="panel min-w-0 lg:p-10">
+        <div className="mb-6 flex gap-2">
+          <button type="button" onClick={copy} className="btn-quiet">{copied ? <Check aria-hidden className="size-4" /> : <Copy aria-hidden className="size-4" />}{copied ? "Copied" : "Copy"}</button>
+          <button type="button" onClick={download} className="btn-quiet"><Download aria-hidden className="size-4" />Download</button>
         </div>
-      </motion.div>
-
-      {/* Loading */}
-      {loading && (
-        <div className="space-y-4">
-          <SkeletonCard />
-          <div className="glass rounded-2xl p-6 space-y-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-4 rounded bg-foreground/[0.03] animate-shimmer" style={{ width: `${70 + (i % 3) * 10}%`, animationDelay: `${i * 0.1}s` }} />
+        <div className="report max-w-[68ch]">
+          <ReactMarkdown
+            components={{
+              a: ({ href, children }) => {
+                const n = Number(href?.match(/^#source-(\d+)$/)?.[1]);
+                return n
+                  ? <a href={href} onClick={() => setSource(n)} aria-label={`Source ${n}`} className={cn("mx-0.5 inline-flex min-w-6 justify-center rounded px-1.5 text-[0.8125rem] font-semibold tabular-nums transition-colors", source === n ? "bg-brand text-brand-ink" : "bg-brand-soft text-foreground hover:bg-brand hover:text-brand-ink")}>{children}</a>
+                  : <a href={href} target="_blank" rel="noopener noreferrer" className="text-link underline decoration-brand decoration-2 underline-offset-4">{children}</a>;
+              },
+            }}
+          >
+            {text}
+          </ReactMarkdown>
+        </div>
+      </article>
+      {report.citations?.length > 0 && (
+        <section aria-labelledby="sources" className="panel min-w-0 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+          <h2 id="sources" className="mb-4 text-xl font-semibold">Sources</h2>
+          <ol className="-mx-2.5 space-y-1">
+            {report.citations.map((c) => (
+              <li key={c.number} id={`source-${c.number}`} className={cn("flex scroll-mt-6 gap-3 rounded-lg px-2.5 py-2 text-[0.9375rem] leading-snug transition-colors duration-500", source === c.number && "bg-brand-soft")}>
+                <span className="w-5 shrink-0 text-right font-semibold tabular-nums">{c.number}</span>
+                <span className="min-w-0 break-words">{c.text}{c.filename && ` (${c.filename}, page ${c.page})`}</span>
+              </li>
             ))}
-          </div>
-        </div>
+          </ol>
+        </section>
       )}
-
-      {/* Error */}
-      {error && !loading && (
-        <div className="glass rounded-2xl p-6 border border-down/20">
-          <p className="text-sm text-down">{error}</p>
-        </div>
-      )}
-
-      {/* Report */}
-      {report && !loading && (
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-          {/* Meta + Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-xl bg-up/10"><FileText className="w-4 h-4 text-up" /></div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">{report.company} Investment Report</p>
-                <p className="text-xs text-muted-foreground">{report.recommendation}{report.confidence !== null && `, ${report.confidence}% confidence`}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={handleCopy} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium glass hover:bg-foreground/[0.06] transition-colors cursor-pointer">
-                {copied ? <Check className="w-3.5 h-3.5 text-up" /> : <Copy className="w-3.5 h-3.5" />}
-                {copied ? "Copied" : "Copy"}
-              </motion.button>
-              <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={handleDownload} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium glass hover:bg-foreground/[0.06] transition-colors cursor-pointer">
-                <Download className="w-3.5 h-3.5" /> Download
-              </motion.button>
-            </div>
-          </div>
-
-          {/* Markdown Content */}
-          <div className="glass rounded-2xl p-8 sm:p-10">
-            <div className="prose prose-invert prose-sm max-w-none
-              prose-headings:text-foreground prose-headings:font-bold prose-headings:tracking-tight
-              prose-h1:text-2xl prose-h1:mb-4 prose-h1:mt-8
-              prose-h2:text-xl prose-h2:mb-3 prose-h2:mt-6
-              prose-h3:text-lg prose-h3:mb-2 prose-h3:mt-4
-              prose-p:text-foreground/70 prose-p:leading-relaxed prose-p:mb-4
-              prose-li:text-foreground/70 prose-li:mb-1
-              prose-strong:text-foreground
-              prose-code:text-up prose-code:bg-foreground/[0.04] prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded
-            ">
-              <ReactMarkdown>{reportContent}</ReactMarkdown>
-            </div>
-          </div>
-        </motion.div>
-      )}
-
-      {/* Empty State */}
-      {!report && !loading && !error && (
-        <motion.div variants={fadeUp} initial="hidden" animate="visible" className="flex flex-col items-center justify-center py-20 text-center">
-          <motion.div animate={{ y: [0, -8, 0] }} transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}>
-            <div className="w-16 h-16 rounded-2xl bg-foreground/[0.04] border border-foreground/[0.06] flex items-center justify-center mb-6">
-              <FileText className="w-7 h-7 text-muted-foreground" />
-            </div>
-          </motion.div>
-          <p className="text-muted-foreground text-sm">Enter a ticker to generate an AI investment report</p>
-        </motion.div>
-      )}
-
-      {/* Recent Reports Generated */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible" transition={{ delay: 0.3 }} className="pt-4">
-        <SpatialCard tier={3} hoverGlow="blue" delay={0.4}>
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-brand/20 flex items-center justify-center border border-brand/30">
-              <Sparkles className="w-5 h-5 text-brand" />
-            </div>
-            <h3 className="text-lg font-semibold tracking-tight font-[family-name:var(--font-outfit)]">Recent Reports Generated</h3>
-          </div>
-          <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {recentReports.length > 0 ? recentReports.map((r, i) => (
-              <InsightCard key={r.id || i} report={r} index={i} onClick={() => handleOpenRecent(r.id)} />
-            )) : (
-              <div className="col-span-3 text-center text-muted-foreground text-sm py-8">
-                Generate a report above to see recent reports here.
-              </div>
-            )}
-          </motion.div>
-        </SpatialCard>
-      </motion.div>
-    </PageTransition>
+    </motion.div>
   );
 }

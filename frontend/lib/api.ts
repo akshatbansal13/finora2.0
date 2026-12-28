@@ -35,6 +35,7 @@ const seg = encodeURIComponent;
 export interface ReportSummary {
   id: number;
   company: string;
+  company_name?: string | null;
   recommendation: string;
   confidence: number | null;
   date: string;
@@ -42,6 +43,7 @@ export interface ReportSummary {
 
 export interface Report extends Omit<ReportSummary, "date"> {
   report: string;
+  citations: { number: number; text: string; filename?: string; page?: number }[];
 }
 
 export interface Health {
@@ -50,6 +52,83 @@ export interface Health {
   ai_key: boolean;
   ai_model: string;
   sec_import: boolean;
+}
+
+export interface Portfolio {
+  id: number;
+  name: string;
+  description: string | null;
+  initial_balance: number;
+  current_balance: number;
+}
+
+export interface Position {
+  ticker: string;
+  company: string;
+  quantity: number;
+  average_buy_price: number;
+  current_price: number;
+  market_value: number;
+  profit_loss: number;
+  return_pct: number;
+  weight_pct: number;
+}
+
+export interface Performance {
+  cash_balance: number;
+  total_invested: number;
+  total_market_value: number;
+  current_portfolio_value: number;
+  total_profit_loss: number;
+  total_return_pct: number;
+  day_change: number;
+  day_change_pct: number;
+  diversification: Position[];
+}
+
+export interface Trade {
+  id: number;
+  ticker: string;
+  company_name: string;
+  transaction_type: "BUY" | "SELL";
+  quantity: number;
+  price: number;
+  total_amount: number;
+  transaction_date: string;
+}
+
+export interface Price {
+  current_price: number;
+  day_change_pct: number;
+  native_price: number;
+  native_currency: string;
+}
+
+export interface CompanyDocument {
+  id: number;
+  filename: string;
+  company: string;
+  report_type: string;
+  upload_date: string;
+  processed: boolean;
+}
+
+export interface Metrics {
+  expected_annual_return: number;
+  annual_volatility: number;
+  sharpe_ratio: number;
+}
+
+export interface Optimization {
+  strategy: string;
+  current_portfolio: { weights: Record<string, number>; metrics: Metrics };
+  optimized_portfolio: { weights: Record<string, number>; metrics: Metrics };
+  recommendations: { ticker: string; current_weight: number; optimized_weight: number; recommendation: string }[];
+}
+
+export interface Point {
+  date: string;
+  value: number;
 }
 
 export const api = {
@@ -64,34 +143,34 @@ export const api = {
 
   // ── Market ────────────────────────────
   market: {
-    price: (ticker: string) => fetchApi(`/market/${seg(ticker)}/price`),
-    history: (ticker: string, period = "1mo", interval = "1d") =>
-      fetchApi<{ date: string; close: number }[]>(`/market/${seg(ticker)}/history?period=${period}&interval=${interval}`),
+    price: (ticker: string) => fetchApi<Price>(`/market/${seg(ticker)}/price`),
+    /** `native` keeps the currency the stock trades in; otherwise prices are in US dollars. */
+    history: (ticker: string, period = "1mo", interval = "1d", native = false) =>
+      fetchApi<{ date: string; close: number }[]>(`/market/${seg(ticker)}/history?period=${period}&interval=${interval}&native=${native}`),
   },
 
   // ── Portfolio ─────────────────────────
   portfolio: {
     create: (name: string, description: string, initial_balance: number) =>
-      send("POST", "/portfolio/", { name, description, initial_balance }),
-    list: () => fetchApi("/portfolio/"),
+      send<Portfolio>("POST", "/portfolio/", { name, description, initial_balance }),
+    list: () => fetchApi<Portfolio[]>("/portfolio/"),
     delete: (id: number) => fetchApi(`/portfolio/${id}`, { method: "DELETE" }),
-    holdings: (id: number) => fetchApi(`/portfolio/${id}/holdings`),
-    performance: (id: number) => fetchApi(`/portfolio/${id}/performance`),
+    performance: (id: number) => fetchApi<Performance>(`/portfolio/${id}/performance`),
     /** Daily value since the first trade. */
-    history: (id: number) => fetchApi<{ date: string; value: number }[]>(`/portfolio/${id}/history`),
-    optimize: (id: number, strategy = "max_sharpe") => fetchApi(`/portfolio/${id}/optimize?strategy=${strategy}`),
+    history: (id: number) => fetchApi<Point[]>(`/portfolio/${id}/history`),
+    optimize: (id: number, strategy = "max_sharpe") => fetchApi<Optimization>(`/portfolio/${id}/optimize?strategy=${strategy}`),
   },
 
   // ── Trading ───────────────────────────
   trading: {
     buy: (portfolio_id: number, ticker: string, quantity: number) => send("POST", "/trading/buy", { portfolio_id, ticker, quantity }),
     sell: (portfolio_id: number, ticker: string, quantity: number) => send("POST", "/trading/sell", { portfolio_id, ticker, quantity }),
-    history: (portfolio_id: number) => fetchApi(`/trading/history/${portfolio_id}`),
+    history: (portfolio_id: number) => fetchApi<Trade[]>(`/trading/history/${portfolio_id}`),
   },
 
   // ── Documents ─────────────────────────
   documents: {
-    list: () => fetchApi("/documents/"),
+    list: () => fetchApi<CompanyDocument[]>("/documents/"),
     upload: (file: File, company: string, reportType: string) => {
       const formData = new FormData();
       formData.append("file", file);

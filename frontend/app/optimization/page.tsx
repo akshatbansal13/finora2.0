@@ -1,245 +1,161 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Sparkles, ArrowUpRight, ArrowDownRight, Target } from "lucide-react";
-import PageTransition from "@/components/PageTransition";
-import SpatialCard from "@/components/SpatialCard";
-import dynamic from "next/dynamic";
-import { SkeletonCard, SkeletonChart } from "@/components/SkeletonLoader";
-import { fadeUp, staggerContainer, staggerItem } from "@/lib/animations";
-import { api } from "@/lib/api";
+import { useState } from "react";
+import Link from "next/link";
+import { motion } from "framer-motion";
+import { api, type Metrics, type Optimization } from "@/lib/api";
+import { percent, signedPercent } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { PortfolioSelect, usePortfolios } from "@/components/app/parts";
+import { PageHead, Problem, Reveal, Working } from "@/components/app/ui";
 
-const ComparisonChart = dynamic(() => import("@/components/charts/ComparisonChart"), { ssr: false });
+const STRATEGIES = [
+  ["max_sharpe", "Max Sharpe", "The most return for each unit of risk"],
+  ["min_volatility", "Min volatility", "The smallest price swings"],
+  ["efficient_return", "Efficient return", "A slightly higher return, with as little risk as possible"],
+  ["efficient_risk", "Efficient risk", "Less risk than now, with as much return as possible"],
+  ["equal_weight", "Equal weight", "The same amount in every stock"],
+] as const;
 
-const strategies = [
-  { key: "max_sharpe", label: "Max Sharpe", desc: "Highest risk-adjusted return" },
-  { key: "min_volatility", label: "Min Volatility", desc: "Lowest portfolio risk" },
-  { key: "efficient_return", label: "Efficient Return", desc: "Target return constraint" },
-  { key: "efficient_risk", label: "Efficient Risk", desc: "Target risk constraint" },
-  { key: "equal_weight", label: "Equal Weight", desc: "Uniform distribution" },
-];
-
-interface Portfolio {
-  id: number;
-  name: string;
-}
-
-interface PortfolioMetrics {
-  expected_annual_return?: number;
-  annual_volatility?: number;
-  sharpe_ratio?: number;
-}
-
-interface Recommendation {
-  ticker?: string;
-  recommendation?: string;
-  current_weight?: number;
-  optimized_weight?: number;
-}
-
-interface OptimizationResult {
-  current_portfolio?: {
-    weights?: Record<string, number>;
-    metrics?: PortfolioMetrics;
-  };
-  optimized_portfolio?: {
-    weights?: Record<string, number>;
-    metrics?: PortfolioMetrics;
-  };
-  performance?: {
-    return_improvement?: number;
-    volatility_reduction?: number;
-    sharpe_improvement?: number;
-  };
-  recommendations?: Recommendation[];
-}
+const EASE = [0.22, 1, 0.36, 1] as const;
 
 export default function OptimizationPage() {
-  const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
-  const [selectedPid, setSelectedPid] = useState<number | null>(null);
-  const [strategy, setStrategy] = useState("max_sharpe");
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<OptimizationResult | null>(null);
+  const { list, loading, error: listError, selected, pick } = usePortfolios();
+  const [strategy, setStrategy] = useState<string>("max_sharpe");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [result, setResult] = useState<Optimization | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      const res = await api.portfolio.list();
-      if (res.success && Array.isArray(res.data)) {
-        setPortfolios(res.data as Portfolio[]);
-        if (res.data.length > 0) setSelectedPid((res.data[0] as Portfolio).id);
-      }
-    })();
-  }, []);
-
-  async function handleOptimize() {
-    if (!selectedPid) return;
-    setLoading(true);
+  async function run(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected) return;
+    setBusy(true);
     setError("");
     setResult(null);
-    const res = await api.portfolio.optimize(selectedPid, strategy);
-    setLoading(false);
-    if (res.success) {
-      setResult(res.data as OptimizationResult);
-    } else {
-      setError(res.message || "Optimization failed");
-    }
+    const res = await api.portfolio.optimize(selected.id, strategy);
+    setBusy(false);
+    if (res.success) setResult(res.data);
+    else setError(res.message || "The new split could not be worked out.");
   }
 
-  const compData = result
-    ? Object.keys(result.optimized_portfolio?.weights || {}).map((t) => ({
-        name: t,
-        current: result.current_portfolio?.weights?.[t] || 0,
-        optimized: result.optimized_portfolio?.weights?.[t] || 0,
-      }))
-    : [];
-
-  const curr = result?.current_portfolio?.metrics;
-  const opt = result?.optimized_portfolio?.metrics;
-  const perf = result?.performance;
+  if (!loading && !selected) {
+    return (
+      <>
+        <PageHead title="Rebalance" />
+        {listError ? <Problem>{listError}</Problem> : <Link href="/portfolio" className="btn">Create a portfolio first</Link>}
+      </>
+    );
+  }
 
   return (
-    <PageTransition className="space-y-6">
-      {/* Header */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible">
-        <h1 className="page-title">Portfolio Optimization</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Modern Portfolio Theory — Efficient Frontier analysis</p>
-      </motion.div>
-
-      {/* Controls */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible" transition={{ delay: 0.1 }} className="glass rounded-2xl p-6 space-y-5">
-        {/* Portfolio Selector */}
-        <div>
-          <label className="text-xs text-muted-foreground mb-2 block">Select Portfolio</label>
-          <select value={selectedPid || ""} onChange={(e) => setSelectedPid(Number(e.target.value))} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm focus:outline-none focus:border-brand/30 transition-all cursor-pointer">
-            {portfolios.map((p: Portfolio) => <option key={p.id} value={p.id} className="bg-[#111]">{p.name}</option>)}
-          </select>
-        </div>
-
-        {/* Strategy Selector */}
-        <div>
-          <label className="text-xs text-muted-foreground mb-2 block">Optimization Strategy</label>
-          <div className="flex flex-wrap gap-2">
-            {strategies.map((s) => (
-              <motion.button key={s.key} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={() => setStrategy(s.key)} className="relative px-4 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer">
-                {strategy === s.key && (
-                  <motion.div layoutId="opt-strategy" className="absolute inset-0 bg-foreground/[0.08] rounded-xl border border-brand/20" transition={{ type: "spring", stiffness: 300, damping: 30 }} />
-                )}
-                <span className={`relative z-10 ${strategy === s.key ? "text-up" : "text-muted-foreground"}`}>{s.label}</span>
-              </motion.button>
+    <>
+      <PageHead title="Rebalance"><PortfolioSelect list={list} value={selected?.id} onPick={(id) => { pick(id); setResult(null); }} /></PageHead>
+      <div className="grid items-start gap-5 lg:grid-cols-[22rem_1fr]">
+        <form onSubmit={run} className="panel">
+          <fieldset disabled={busy}>
+            <legend className="mb-4 text-2xl font-semibold">Pick a goal</legend>
+            {STRATEGIES.map(([key, name, text]) => (
+              <label key={key} className="relative -mx-3 block cursor-pointer rounded-xl px-3 py-3 has-focus-visible:outline-2 has-focus-visible:outline-link">
+                <input type="radio" name="strategy" checked={strategy === key} onChange={() => setStrategy(key)} className="sr-only" />
+                {strategy === key && <motion.span layoutId="strategy" transition={{ type: "spring", stiffness: 420, damping: 38 }} className="absolute inset-0 rounded-xl bg-brand-soft" />}
+                <span className="relative block text-lg font-semibold">{name}</span>
+                <span className="relative block text-[0.9375rem] text-muted">{text}</span>
+              </label>
             ))}
-          </div>
+          </fieldset>
+          <button disabled={busy || !selected} className="btn mt-5 w-full">{busy ? "Working" : "Work out the split"}</button>
+        </form>
+
+        <div aria-live="polite" className="min-w-0">
+          {busy && <div className="panel"><Working label="Comparing past prices" /></div>}
+          <Problem>{error}</Problem>
+          {!busy && !error && !result && <p className="max-w-md pt-2 text-xl leading-relaxed text-muted lg:p-7">Finora uses past prices to suggest a new split of the stocks you already hold. Nothing is bought or sold.</p>}
+          {result && <Result result={result} />}
         </div>
+      </div>
+    </>
+  );
+}
 
-        {/* Optimize Button */}
-        <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={handleOptimize} disabled={loading || !selectedPid} className="w-full py-3.5 rounded-xl bg-brand text-brand-ink text-sm font-semibold disabled:opacity-50 cursor-pointer">
-          <span className="flex items-center justify-center gap-2">
-            <Sparkles className="w-4 h-4" />
-            {loading ? "Optimizing..." : "Run Optimization"}
-          </span>
-        </motion.button>
-      </motion.div>
+function Result({ result }: { result: Optimization }) {
+  const now = result.current_portfolio, next = result.optimized_portfolio;
+  const tickers = [...new Set([...Object.keys(now.weights), ...Object.keys(next.weights)])];
+  const top = Math.max(...tickers.flatMap((t) => [now.weights[t] ?? 0, next.weights[t] ?? 0]));
+  const name = STRATEGIES.find(([key]) => key === result.strategy)?.[1];
+  const rows: [string, keyof Metrics, (v: number) => string, 1 | -1][] = [
+    ["Expected yearly return", "expected_annual_return", (v) => percent(v * 100), 1],
+    ["Yearly volatility", "annual_volatility", (v) => percent(v * 100), -1],
+    ["Sharpe ratio", "sharpe_ratio", (v) => v.toFixed(3), 1],
+  ];
 
-      {/* Loading */}
-      {loading && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4"><SkeletonCard /><SkeletonCard /><SkeletonCard /></div>
-          <SkeletonChart />
+  return (
+    <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }} className="space-y-5">
+      <section className="panel">
+        <h2 className="text-2xl font-semibold">{name}, compared with now</h2>
+        <div className="mt-3 flex gap-6 text-[0.9375rem]">
+          <span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-muted" />Now</span>
+          <span className="flex items-center gap-2"><span className="size-3 rounded-sm bg-brand" />{name}</span>
         </div>
-      )}
-
-      {/* Error */}
-      {error && !loading && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="glass rounded-2xl p-6 border border-down/20">
-          <p className="text-sm text-down">{error}</p>
-        </motion.div>
-      )}
-
-      {/* Results */}
-      <AnimatePresence>
-        {result && !loading && (
-          <motion.div key="results" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-            {/* Current vs Optimized Metrics */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <SpatialCard hoverGlow="none" className="border-foreground/[0.04]">
-                <p className="text-xs text-muted-foreground mb-4 font-medium uppercase tracking-wider">Current Portfolio</p>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center"><span className="text-sm text-muted-foreground">Expected Return</span><span className="text-sm font-semibold text-foreground">{((curr?.expected_annual_return || 0) * 100).toFixed(2)}%</span></div>
-                  <div className="flex justify-between items-center"><span className="text-sm text-muted-foreground">Volatility</span><span className="text-sm font-semibold text-foreground">{((curr?.annual_volatility || 0) * 100).toFixed(2)}%</span></div>
-                  <div className="flex justify-between items-center"><span className="text-sm text-muted-foreground">Sharpe Ratio</span><span className="text-sm font-semibold text-foreground">{(curr?.sharpe_ratio || 0).toFixed(3)}</span></div>
+        <ul className="mt-6 space-y-6">
+          {tickers.map((t, i) => (
+            <li key={t}>
+              <p className="mb-1.5 font-medium">{t}</p>
+              {([[now.weights[t] ?? 0, "bg-muted", "Now"], [next.weights[t] ?? 0, "bg-brand", name]] as const).map(([w, color, label]) => (
+                <div key={color} className="mt-0.5 flex h-5 items-center gap-2.5">
+                  <span className="sr-only">{label}</span>
+                  <div className="h-3 flex-1">
+                    <motion.div initial={{ width: 0 }} animate={{ width: `${top ? (w / top) * 100 : 0}%` }} transition={{ duration: 0.8, delay: i * 0.06, ease: EASE }} className={cn("h-3 rounded-r", color)} />
+                  </div>
+                  <span className="w-14 text-right text-[0.9375rem] tabular-nums">{percent(w * 100, 1)}</span>
                 </div>
-              </SpatialCard>
-              <SpatialCard hoverGlow="emerald" className="border-brand/10">
-                <p className="text-xs text-up mb-4 font-medium uppercase tracking-wider">Optimized Portfolio</p>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Expected Return</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-foreground">{((opt?.expected_annual_return || 0) * 100).toFixed(2)}%</span>
-                      {(perf?.return_improvement ?? 0) > 0 && <span className="text-xs text-up flex items-center gap-0.5"><ArrowUpRight className="w-3 h-3" />+{((perf?.return_improvement ?? 0) * 100).toFixed(2)}%</span>}
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Volatility</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-foreground">{((opt?.annual_volatility || 0) * 100).toFixed(2)}%</span>
-                      {(perf?.volatility_reduction ?? 0) > 0 && <span className="text-xs text-up flex items-center gap-0.5"><ArrowDownRight className="w-3 h-3" />-{((perf?.volatility_reduction ?? 0) * 100).toFixed(2)}%</span>}
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-muted-foreground">Sharpe Ratio</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-foreground">{(opt?.sharpe_ratio || 0).toFixed(3)}</span>
-                      {(perf?.sharpe_improvement ?? 0) > 0 && <span className="text-xs text-up flex items-center gap-0.5"><ArrowUpRight className="w-3 h-3" />+{(perf?.sharpe_improvement ?? 0).toFixed(3)}</span>}
-                    </div>
-                  </div>
-                </div>
-              </SpatialCard>
-            </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      </section>
 
-            {/* Comparison Chart */}
-            {compData.length > 0 && <ComparisonChart data={compData} title="Weight Allocation: Current vs Optimized" />}
+      <section className="panel overflow-x-auto">
+        <table className="w-full text-base">
+          <caption className="mb-4 text-left text-2xl font-semibold">What changes</caption>
+          <thead className="text-[0.9375rem] text-muted">
+            <tr className="border-b border-line">
+              <th scope="col" className="pb-2 text-left font-normal">Measure</th>
+              <th scope="col" className="pb-2 pl-4 text-right font-normal">Now</th>
+              <th scope="col" className="pb-2 pl-4 text-right font-normal">New</th>
+              <th scope="col" className="pb-2 pl-4 text-right font-normal">Change</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line tabular-nums">
+            {rows.map(([label, key, format, better]) => {
+              const change = next.metrics[key] - now.metrics[key];
+              const text = format(change);
+              return (
+                <tr key={key}>
+                  <th scope="row" className="py-3 text-left font-medium">{label}</th>
+                  <td className="py-3 pl-4 text-right">{format(now.metrics[key])}</td>
+                  <td className="py-3 pl-4 text-right font-semibold">{format(next.metrics[key])}</td>
+                  <td className={cn("py-3 pl-4 text-right", change * better > 0 ? "text-up" : change ? "text-down" : "text-muted")}>{change > 0 ? `+${text}` : text}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="mt-4 text-[0.9375rem] text-muted">Based on past prices, which do not predict future returns.</p>
+      </section>
 
-            {/* Rebalancing Recommendations */}
-            {result.recommendations && result.recommendations.length > 0 && (
-              <motion.div variants={fadeUp} initial="hidden" animate="visible" className="glass rounded-2xl p-6">
-                <h3 className="text-sm font-medium text-muted-foreground mb-4">Rebalancing Recommendations</h3>
-                <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="space-y-3">
-                  {result.recommendations?.map((r: Recommendation, i: number) => (
-                    <motion.div key={i} variants={staggerItem} className="flex items-center justify-between p-3 rounded-xl bg-foreground/[0.02] hover:bg-foreground/[0.04] transition-colors">
-                      <div className="flex items-center gap-3">
-                        <div className={`p-1.5 rounded-lg ${r.recommendation?.includes("Buy") ? "bg-up/10" : "bg-down/10"}`}>
-                          {r.recommendation?.includes("Buy") ? <ArrowUpRight className="w-3.5 h-3.5 text-up" /> : <ArrowDownRight className="w-3.5 h-3.5 text-down" />}
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-foreground">{r.ticker}</p>
-                          <p className="text-xs text-muted-foreground">{r.recommendation}</p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs text-muted-foreground">{((r.current_weight ?? 0) * 100).toFixed(1)}% → {((r.optimized_weight ?? 0) * 100).toFixed(1)}%</p>
-                      </div>
-                    </motion.div>
-                  ))}
-                </motion.div>
-              </motion.div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Empty State */}
-      {!result && !loading && !error && (
-        <motion.div variants={fadeUp} initial="hidden" animate="visible" className="flex flex-col items-center justify-center py-16 text-center">
-          <motion.div animate={{ y: [0, -8, 0] }} transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}>
-            <div className="w-16 h-16 rounded-2xl bg-foreground/[0.04] border border-foreground/[0.06] flex items-center justify-center mb-6">
-              <Target className="w-7 h-7 text-muted-foreground" />
-            </div>
-          </motion.div>
-          <p className="text-muted-foreground text-sm">Select a portfolio and strategy, then run optimization</p>
-        </motion.div>
+      {result.recommendations?.length > 0 && (
+        <Reveal className="panel">
+          <h2 className="mb-3 text-2xl font-semibold">Trades that would get you there</h2>
+          <ul className="divide-y divide-line">
+            {result.recommendations.map((r) => (
+              <li key={r.ticker} className="flex items-baseline justify-between gap-4 py-3">
+                <span className="font-medium">{r.recommendation}</span>
+                <span className="text-muted tabular-nums">{signedPercent((r.optimized_weight - r.current_weight) * 100, 1).replace("%", " points")}</span>
+              </li>
+            ))}
+          </ul>
+        </Reveal>
       )}
-    </PageTransition>
+    </motion.div>
   );
 }

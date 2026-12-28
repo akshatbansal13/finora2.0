@@ -1,319 +1,91 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { motion } from "framer-motion";
-import { ArrowUpRight, ArrowDownRight, Search, Check, DollarSign, Wallet, TrendingUp, Activity } from "lucide-react";
-import PageTransition from "@/components/PageTransition";
-import MetricCard from "@/components/MetricCard";
-import SpatialCard from "@/components/SpatialCard";
-import AnimatedCounter from "@/components/AnimatedCounter";
-import { fadeUp } from "@/lib/animations";
-import { api } from "@/lib/api";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import { api, type Point } from "@/lib/api";
+import { money, signedPercent, tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Positions, PortfolioSelect, useDetails, usePortfolios } from "@/components/app/parts";
+import Ticket, { useQuote } from "@/components/app/Ticket";
+import { Figure, PageHead, Problem, Reveal, Rolling, Skeleton } from "@/components/app/ui";
 
-const quickTickers = ["AAPL", "MSFT", "NVDA", "TSLA", "GOOGL"];
-
-interface Portfolio { id: number; name: string; }
-interface Holding { ticker: string; quantity: number; average_buy_price: number; current_price?: number; }
-interface Transaction { created_at?: string; date?: string; ticker: string; transaction_type?: string; type?: string; quantity: number; price: number; }
-interface Performance { cash_balance: number; total_invested: number; total_market_value: number; total_return_pct: number; }
-interface PriceData { current_price?: number; regularMarketPrice?: number; day_change_pct?: number; regularMarketChangePercent?: number; native_price?: number; native_currency?: string; }
+const ValueChart = dynamic(() => import("@/components/app/ValueChart"), { ssr: false, loading: () => <Skeleton className="h-80" /> });
+const QUICK = ["AAPL", "MSFT", "NVDA", "TSLA", "GOOGL"];
 
 export default function TradingPage() {
-  const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
-  const [selectedPid, setSelectedPid] = useState<number | null>(null);
-  const [tab, setTab] = useState<"buy" | "sell">("buy");
+  const { list, loading, error, selected, pick } = usePortfolios();
+  const { details, error: detailError, reload } = useDetails(selected?.id);
   const [ticker, setTicker] = useState("AAPL");
-  const [quantity, setQuantity] = useState(1);
-  const [price, setPrice] = useState<PriceData | null>(null);
-  const [priceLoading, setPriceLoading] = useState(false);
-  const [holdings, setHoldings] = useState<Holding[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [perf, setPerf] = useState<Performance | null>(null);
-  const [executing, setExecuting] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [error, setError] = useState("");
-  const [chartData, setChartData] = useState<any[]>([]);
-
-  const fetchPortfolios = useCallback(async () => {
-    const res = await api.portfolio.list();
-    if (res.success && Array.isArray(res.data)) {
-      setPortfolios(res.data as Portfolio[]);
-      if (res.data.length > 0 && !selectedPid) setSelectedPid((res.data[0] as Portfolio).id);
-    }
-  }, [selectedPid]);
+  const [bars, setBars] = useState<{ ticker: string; points: Point[] } | null>(null);
+  const quote = useQuote(ticker);
 
   useEffect(() => {
-    fetchPortfolios();
-  }, [fetchPortfolios]);
-
-  const fetchPortfolioData = useCallback(async () => {
-    if (!selectedPid) return;
-    const [hRes, tRes, pRes] = await Promise.all([
-      api.portfolio.holdings(selectedPid),
-      api.trading.history(selectedPid),
-      api.portfolio.performance(selectedPid),
-    ]);
-    if (hRes.success) setHoldings(Array.isArray(hRes.data) ? hRes.data as Holding[] : []);
-    if (tRes.success) setTransactions(Array.isArray(tRes.data) ? tRes.data as Transaction[] : []);
-    if (pRes.success) setPerf(pRes.data as Performance);
-  }, [selectedPid]);
-
-  useEffect(() => {
-    fetchPortfolioData();
-  }, [fetchPortfolioData]);
-
-  const fetchPrice = useCallback(async () => {
-    if (!ticker.trim()) return;
-    setPriceLoading(true);
-    const res = await api.market.price(ticker.trim());
-    setPriceLoading(false);
-    setPrice(res.success ? (res.data as PriceData) : null);
-    setError(res.success ? "" : res.message);
-  }, [ticker]);
-
-  useEffect(() => {
-    const wait = setTimeout(fetchPrice, 400); // wait for typing to stop
-    return () => clearTimeout(wait);
-  }, [fetchPrice]);
-
-  useEffect(() => {
-    if (!ticker.trim()) return;
+    if (!ticker) return;
     let current = true;
-    const wait = setTimeout(async () => {
-      const res = await api.market.history(ticker.trim(), "5d", "30m");
-      if (!current) return;
-      setChartData((res.success ? res.data : []).map((bar) => ({
-        time: new Date(bar.date).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
-        price: Number(bar.close.toFixed(2)),
-      })));
+    const wait = setTimeout(async () => { // wait for typing to stop
+      const res = await api.market.history(ticker, "5d", "30m");
+      if (current) setBars({
+        ticker,
+        points: (res.success ? res.data : []).map((bar) => ({
+          date: new Date(bar.date).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+          value: bar.close,
+        })),
+      });
     }, 400);
     return () => { current = false; clearTimeout(wait); };
   }, [ticker]);
 
-  async function handleTrade() {
-    if (!selectedPid || !ticker.trim() || quantity <= 0) return;
-    setExecuting(true);
-    setError("");
-    const res = tab === "buy"
-      ? await api.trading.buy(selectedPid, ticker.trim(), quantity)
-      : await api.trading.sell(selectedPid, ticker.trim(), quantity);
-    setExecuting(false);
-    if (res.success) {
-      setSuccess(true);
-      setTimeout(() => setSuccess(false), 2000);
-      fetchPortfolioData();
-    } else {
-      setError(res.message);
-    }
-  }
-
-  const currentPrice = price?.current_price || price?.regularMarketPrice || 0;
-  const dayChange = price?.day_change_pct || price?.regularMarketChangePercent || 0;
-  const isPositive = dayChange >= 0;
+  const price = quote?.price;
+  const perf = details?.perf;
 
   return (
-    <PageTransition className="space-y-6">
-      {/* Header */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible" className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
-        <div>
-          <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase mb-2">Execution Environment</p>
-          <h1 className="page-title">Terminal</h1>
-        </div>
-        <div className="flex gap-2 items-center">
-          <select value={selectedPid || ""} onChange={(e) => setSelectedPid(Number(e.target.value))} className="px-4 py-2 rounded-xl material-2 text-foreground text-sm font-medium focus:outline-none transition-all cursor-pointer">
-            {portfolios.map((p) => <option key={p.id} value={p.id} className="bg-[#111] text-foreground">{p.name}</option>)}
-          </select>
-        </div>
-      </motion.div>
+    <>
+      <PageHead title="Trade">{list.length > 0 && <PortfolioSelect list={list} value={selected?.id} onPick={pick} />}</PageHead>
+      <Problem>{error || detailError}</Problem>
 
-      {/* Main Terminal Layout - Dual Plane */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Elevated Plane (Tier 3) - Chart & Metrics */}
-        <div className="lg:col-span-8 flex flex-col gap-6">
-          <SpatialCard tier={3} className="p-0 overflow-hidden flex flex-col h-[550px] relative">
-            {/* Ticker Header overlay */}
-            <div className="absolute top-0 left-0 right-0 p-6 flex justify-between items-start z-10 bg-gradient-to-b from-background/80 to-transparent">
-              <div className="flex flex-col gap-3">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input type="text" placeholder="Ticker" value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} className="w-40 pl-9 pr-4 py-2 rounded-xl bg-foreground/5 border border-foreground/10 text-foreground text-sm font-semibold focus:outline-none focus:border-foreground/30 transition-all uppercase placeholder:text-muted-foreground/50" />
-                </div>
-                <div className="flex gap-2">
-                  {quickTickers.map((t) => (
-                    <button key={t} onClick={() => setTicker(t)} className={cn("px-3 py-1.5 text-xs font-semibold rounded-lg transition-all transform-gpu hover:scale-105 active:scale-95", ticker === t ? "bg-foreground/15 text-foreground" : "material-1 text-muted-foreground hover:text-foreground")}>
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="text-right">
-                {priceLoading ? (
-                  <div className="h-10 w-32 rounded-lg bg-foreground/5 animate-pulse ml-auto" />
-                ) : (
-                  <>
-                    <AnimatedCounter value={currentPrice} prefix="$" decimals={2} className="text-4xl font-bold tracking-tight text-foreground block tabular-nums" />
-                    <div className="flex justify-end gap-2 items-center mt-1">
-                      {price?.native_currency && price.native_currency !== "USD" && (
-                        <span className="text-sm font-semibold text-muted-foreground px-2 py-1 bg-foreground/5 rounded-md">
-                          ({price.native_price?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} {price.native_currency})
-                        </span>
-                      )}
-                      <span className={cn("text-sm font-semibold px-2 py-1 rounded-md inline-block animate-data-pulse", isPositive ? "text-up bg-up/10" : "text-down bg-down/10")}>
-                        {isPositive ? "+" : ""}{dayChange.toFixed(2)}%
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+      <div className="grid items-start gap-5 lg:grid-cols-[1fr_21rem]">
+        <section aria-label="Price" className="panel min-w-0">
+          <div role="group" aria-label="Popular stocks" className="mb-6 flex flex-wrap gap-2">
+            {QUICK.map((t) => <button key={t} type="button" aria-pressed={t === ticker} onClick={() => setTicker(t)} className={cn("btn-quiet px-3.5", t === ticker && "bg-foreground text-background hover:bg-foreground")}>{t}</button>)}
+          </div>
+          <h2 className="text-lg text-muted">{ticker || "Type a ticker"}</h2>
+          {price ? (
+            <>
+              <p className="text-5xl font-semibold tracking-tight sm:text-6xl"><Rolling value={price.current_price} format={money} /></p>
+              <p className="mt-2 text-lg tabular-nums">
+                <span className={cn("font-semibold", tone(price.day_change_pct))}>{signedPercent(price.day_change_pct)}</span> <span className="text-muted">on the day</span>
+                {price.native_currency !== "USD" && <span className="ml-4 text-muted">{price.native_price.toLocaleString("en-US", { style: "currency", currency: price.native_currency })}</span>}
+              </p>
+            </>
+          ) : ticker && !quote ? <><Skeleton className="mt-1 h-14 w-60 max-w-full" /><Skeleton className="mt-3 h-6 w-36" /></> : null}
+          <div className="mt-6">{bars?.ticker === ticker ? <ValueChart data={bars.points} name={`${ticker}, last 5 days`} className="h-80" /> : ticker && <Skeleton className="h-80" />}</div>
+          <p className="mt-3 text-[0.9375rem] text-muted">Last 5 trading days, in US dollars</p>
+        </section>
 
-            {/* Recharts Area */}
-            <div className="flex-1 mt-24 w-full pr-4 pb-4 relative z-0">
-              {chartData.length > 0 && (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={chartData} margin={{ top: 20, right: 10, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={isPositive ? "var(--up)" : "var(--down)"} stopOpacity={0.4}/>
-                        <stop offset="95%" stopColor={isPositive ? "var(--up)" : "var(--down)"} stopOpacity={0}/>
-                      </linearGradient>
-                      <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                        <feGaussianBlur stdDeviation="4" result="blur" />
-                        <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                      </filter>
-                    </defs>
-                    <XAxis dataKey="time" hide />
-                    <YAxis domain={['auto', 'auto']} hide />
-                    <Tooltip 
-                      contentStyle={{ backgroundColor: 'var(--popover)', borderColor: 'var(--border)', borderRadius: '12px', fontSize: '13px', backdropFilter: 'blur(16px)' }}
-                      itemStyle={{ color: '#fff', fontWeight: 600 }}
-                    />
-                    <Area type="monotone" dataKey="price" stroke={isPositive ? "var(--up)" : "var(--down)"} strokeWidth={3} fillOpacity={1} fill="url(#colorPrice)" filter="url(#glow)" />
-                    <ReferenceLine y={chartData[0]?.price} stroke="var(--border)" strokeDasharray="4 4" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </SpatialCard>
-
-          {/* Portfolio Metrics - Compact trio style */}
-          {perf && (
-            <motion.div variants={fadeUp} initial="hidden" animate="visible" transition={{ delay: 0.2 }} className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <MetricCard size="compact" title="Cash Balance" value={perf.cash_balance || 0} prefix="$" icon={Wallet} delay={0} />
-              <MetricCard size="compact" title="Total Invested" value={perf.total_invested || 0} prefix="$" icon={DollarSign} delay={0.05} />
-              <MetricCard size="compact" title="Current Holdings" value={perf.total_market_value || 0} prefix="$" icon={Activity} delay={0.1} />
-              <MetricCard size="compact" title="Total Return" value={perf.total_return_pct || 0} suffix="%" decimals={2} icon={TrendingUp} delay={0.15} change={perf.total_return_pct} />
-            </motion.div>
-          )}
-        </div>
-
-        {/* Recessed Plane (Tier 2) - Order Entry & Holdings */}
-        <div className="lg:col-span-4 flex flex-col gap-6">
-          
-          {/* Order Entry Panel */}
-          <SpatialCard tier={2} delay={0.15} className="flex flex-col gap-6 border-t-4" style={{ borderTopColor: tab === "buy" ? "var(--up)" : "var(--down)" }}>
-            <h2 className="text-sm font-semibold tracking-wide uppercase text-muted-foreground flex items-center justify-between">
-              Order Entry
-              <div className={cn("w-2 h-2 rounded-full animate-data-pulse", tab === "buy" ? "bg-up" : "bg-down")} />
-            </h2>
-            
-            <div className="flex bg-foreground/5 rounded-xl p-1.5 border border-foreground/5">
-              {(["buy", "sell"] as const).map((t) => (
-                <button key={t} onClick={() => setTab(t)} className="relative flex-1 py-2 rounded-lg text-sm font-bold transition-colors">
-                  {tab === t && (
-                    <motion.div layoutId="order-tab" className="absolute inset-0 rounded-lg bg-foreground/10 shadow-sm" transition={{ type: "spring", stiffness: 300, damping: 30 }} />
-                  )}
-                  <span className={cn("relative z-10", tab === t ? (t === "buy" ? "text-up" : "text-down") : "text-muted-foreground hover:text-foreground")}>
-                    {t.toUpperCase()}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-5">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground mb-2 block">Quantity</label>
-                <div className="relative">
-                  <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))} className="w-full pl-4 pr-12 py-3 rounded-xl bg-foreground/5 border border-foreground/10 text-foreground text-lg focus:outline-none focus:border-foreground/30 transition-all font-mono shadow-inner" />
-                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground uppercase">{ticker}</span>
-                </div>
-              </div>
-
-              <div className="flex justify-between items-center py-3 border-t border-foreground/5">
-                <span className="text-sm font-medium text-muted-foreground">Market Price</span>
-                <span className="text-base font-mono font-semibold text-foreground tabular-nums">${currentPrice.toFixed(2)}</span>
-              </div>
-              
-              <div className="flex flex-col gap-2 py-4 border-t border-b border-foreground/5 bg-foreground/[0.02] -mx-6 px-6">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-semibold text-foreground">Estimated Total</span>
-                  <AnimatedCounter value={currentPrice * quantity} prefix="$" decimals={2} className="text-2xl font-bold font-mono text-foreground tabular-nums" />
-                </div>
-                {tab === "buy" && perf && (currentPrice * quantity) > (perf.cash_balance || 0) && (
-                  <div className="text-xs font-semibold text-down bg-down/10 px-3 py-2 rounded-lg mt-1 border border-down/20">
-                    Insufficient funds. Available cash: ${(perf.cash_balance || 0).toFixed(2)}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <button 
-              onClick={handleTrade} 
-              disabled={Boolean(executing || !selectedPid || !currentPrice || (tab === "buy" && perf && (currentPrice * quantity) > (perf.cash_balance || 0)))} 
-              className={cn(
-                "w-full py-4 rounded-xl text-base font-bold text-background disabled:opacity-50 transition-all transform-gpu active:scale-95 flex items-center justify-center gap-2",
-                tab === "buy" ? "bg-up hover:bg-up/90 disabled:bg-foreground/10 disabled:text-muted-foreground" : "bg-down hover:bg-down/90 disabled:bg-foreground/10 disabled:text-muted-foreground"
-              )}
-            >
-              {success ? <Check className="w-5 h-5" /> : tab === "buy" ? <ArrowUpRight className="w-5 h-5" /> : <ArrowDownRight className="w-5 h-5" />}
-              {executing ? "Processing..." : success ? "Filled" : `${tab === "buy" ? "Buy" : "Sell"} ${ticker}`}
-            </button>
-            {error && <p role="alert" className="text-xs font-semibold text-down">{error}</p>}
-          </SpatialCard>
-
-          {/* Holdings Spatial List */}
-          <SpatialCard tier={2} delay={0.2} className="flex-1 flex flex-col p-0 overflow-hidden min-h-[300px]">
-            <div className="p-6 pb-4">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Current Positions</h3>
-            </div>
-            {holdings.length === 0 ? (
-              <div className="flex-1 flex items-center justify-center text-sm font-medium text-muted-foreground/50 pb-6">No active positions</div>
-            ) : (
-              <div className="overflow-y-auto flex-1 px-4 pb-4 custom-scrollbar space-y-2">
-                {holdings.map((h, i) => {
-                  const pl = ((h.current_price || h.average_buy_price) - h.average_buy_price) * h.quantity;
-                  const isPlPositive = pl >= 0;
-                  return (
-                    <motion.div 
-                      key={i} 
-                      custom={i}
-                      variants={fadeUp}
-                      initial="hidden"
-                      animate="visible"
-                      className="flex justify-between items-center p-3.5 rounded-xl material-1 hover:material-2 hover:-translate-y-0.5 transition-all duration-300 group cursor-pointer"
-                    >
-                      <div>
-                        <div className="font-bold text-base text-foreground">{h.ticker}</div>
-                        <div className="text-xs font-medium text-muted-foreground">{h.quantity} sh @ ${h.average_buy_price?.toFixed(2)}</div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-mono font-semibold text-base text-foreground">${(h.current_price || h.average_buy_price)?.toFixed(2)}</div>
-                        <div className={cn("text-xs font-bold px-1.5 py-0.5 rounded-md mt-1 inline-block", isPlPositive ? "text-up bg-up/10" : "text-down bg-down/10")}>
-                          {isPlPositive ? "+" : ""}{pl.toFixed(2)}
-                        </div>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            )}
-          </SpatialCard>
-
-        </div>
+        <section aria-label="Order" className="panel lg:sticky lg:top-6">
+          {selected && perf ? (
+            <Ticket key={selected.id} portfolio={selected.id} cash={perf.cash_balance} ticker={ticker} onTicker={setTicker} quote={quote} onTraded={reload} />
+          ) : !loading && !selected ? (
+            <>
+              <p className="mb-5 text-muted">You need a practice portfolio before you can trade.</p>
+              <Link href="/portfolio" className="btn">Create a portfolio</Link>
+            </>
+          ) : <Skeleton className="h-80" />}
+        </section>
       </div>
-    </PageTransition>
+
+      {perf && (
+        <Reveal className="panel mt-5">
+          <dl className="mb-7 flex flex-wrap gap-x-12 gap-y-4">
+            <Figure name="Cash">{money(perf.cash_balance)}</Figure>
+            <Figure name="Paid for stocks">{money(perf.total_invested)}</Figure>
+            <Figure name="Stocks are worth">{money(perf.total_market_value)}</Figure>
+            <Figure name="Total return" className={tone(perf.total_return_pct)}>{signedPercent(perf.total_return_pct)}</Figure>
+          </dl>
+          <Positions positions={perf.diversification} onPick={setTicker} />
+        </Reveal>
+      )}
+    </>
   );
 }

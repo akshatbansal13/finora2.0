@@ -1,191 +1,105 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
-import { motion } from "framer-motion";
-import { Upload, FileText, Trash2, CheckCircle, Clock, X, File } from "lucide-react";
-import PageTransition from "@/components/PageTransition";
-import SpatialCard from "@/components/SpatialCard";
-import { SkeletonCard } from "@/components/SkeletonLoader";
-import { fadeUp, staggerContainer, staggerItem } from "@/lib/animations";
-import { api } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { FileText } from "lucide-react";
+import { api, type CompanyDocument } from "@/lib/api";
+import { day } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Label, PageHead, Problem, Skeleton, Working } from "@/components/app/ui";
 
-const reportTypes = ["Annual Report", "Quarterly Report", "10-K", "10-Q", "Earnings Transcript"];
-
-interface Document {
-  id: number;
-  filename?: string;
-  file_name?: string;
-  company?: string;
-  report_type?: string;
-  processed?: boolean;
-  is_embedded?: boolean;
-}
+const TYPES = ["Annual Report", "Quarterly Report", "10-K", "10-Q", "Earnings Transcript"];
 
 export default function DocumentsPage() {
-  const [documents, setDocuments] = useState<Document[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
+  const [documents, setDocuments] = useState<CompanyDocument[] | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [company, setCompany] = useState("");
-  const [reportType, setReportType] = useState(reportTypes[0]);
-  const [dragging, setDragging] = useState(false);
+  const [type, setType] = useState(TYPES[0]);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
 
-  const fetchDocs = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async () => {
     const res = await api.documents.list();
-    if (res.success && Array.isArray(res.data)) setDocuments(res.data as Document[]);
-    setLoading(false);
+    setDocuments((old) => (res.success ? res.data : old ?? []));
+    if (!res.success) setError(res.message);
   }, []);
+  useEffect(() => { void (async () => { await load(); })(); }, [load]);
 
-  useEffect(() => {
-    const load = async () => { await fetchDocs(); };
-    load();
-  }, [fetchDocs]);
-
-  function handleDragOver(e: React.DragEvent) { e.preventDefault(); setDragging(true); }
-  function handleDragLeave() { setDragging(false); }
-  function handleDrop(e: React.DragEvent) {
-    e.preventDefault(); setDragging(false);
-    if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
-  }
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    if (e.target.files?.length) setFile(e.target.files[0]);
+  function choose(files: FileList | null) {
+    const next = files?.[0];
+    if (!next) return;
+    const pdf = next.type === "application/pdf" || next.name.toLowerCase().endsWith(".pdf");
+    setError(pdf ? "" : `${next.name} is not a PDF. Choose a PDF file.`);
+    if (pdf) setFile(next);
   }
 
-  async function handleUpload() {
+  async function upload(e: React.FormEvent) {
+    e.preventDefault();
     if (!file || !company.trim()) return;
-    setUploading(true);
+    setBusy(true);
     setError("");
-    setUploadProgress(0);
-    const interval = setInterval(() => setUploadProgress((p) => Math.min(p + 15, 90)), 200);
-    const res = await api.documents.upload(file, company.trim(), reportType);
-    clearInterval(interval);
-    setUploading(false);
-    setUploadProgress(0);
-    if (res.success) {
-      setFile(null);
-      setCompany("");
-      fetchDocs();
-    } else {
-      setError(res.message);
-    }
+    const res = await api.documents.upload(file, company.trim(), type);
+    setBusy(false);
+    if (!res.success) return setError(res.message);
+    setFile(null);
+    setCompany("");
+    if (input.current) input.current.value = ""; // so the same file can be chosen again
+    await load();
   }
 
-  async function handleDelete(id: number) {
-    const res = await api.documents.delete(id);
+  async function remove(d: CompanyDocument) {
+    if (!confirm(`Delete ${d.filename}? Reports will no longer use it. This cannot be undone.`)) return;
+    const res = await api.documents.delete(d.id);
     setError(res.success ? "" : res.message);
-    fetchDocs();
+    await load();
   }
 
   return (
-    <PageTransition className="space-y-6">
-      {/* Header */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible">
-        <h1 className="page-title">Document Management</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Upload financial reports for RAG-powered analysis</p>
-      </motion.div>
-
-      {/* Upload Zone */}
-      <motion.div variants={fadeUp} initial="hidden" animate="visible" transition={{ delay: 0.1 }} className="glass rounded-2xl p-6 space-y-5">
-        <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          onClick={() => fileRef.current?.click()}
-          className={`relative border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-all duration-300 ${dragging ? "border-brand/40 bg-up/[0.03]" : "border-foreground/[0.08] hover:border-foreground/[0.15] hover:bg-foreground/[0.02]"} ${dragging ? "animate-glow-pulse" : ""}`}
+    <>
+      <PageHead title="Filings" />
+      <form onSubmit={upload} className="panel grid gap-5 lg:grid-cols-[1.3fr_1fr] lg:gap-8">
+        <label
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy) choose(e.dataTransfer.files); }}
+          className={cn("flex min-h-60 cursor-pointer flex-col items-center justify-center rounded-xl px-6 text-center transition-colors duration-300 has-focus-visible:outline-2 has-focus-visible:outline-link", over ? "bg-brand-soft" : "bg-background hover:bg-raised")}
         >
-          <input ref={fileRef} type="file" accept=".pdf" onChange={handleFileChange} className="hidden" />
-          <motion.div animate={{ y: [0, -5, 0] }} transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}>
-            <Upload className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
-          </motion.div>
-          {file ? (
-            <div className="flex items-center justify-center gap-2">
-              <File className="w-4 h-4 text-up" />
-              <span className="text-sm text-foreground font-medium">{file.name}</span>
-              <button onClick={(e) => { e.stopPropagation(); setFile(null); }} className="p-1 rounded hover:bg-foreground/[0.06] cursor-pointer"><X className="w-3 h-3 text-muted-foreground" /></button>
-            </div>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">Drop a PDF here or click to browse</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">Supports financial reports, SEC filings, earnings transcripts</p>
-            </>
-          )}
+          <input ref={input} type="file" accept=".pdf" disabled={busy} onChange={(e) => choose(e.target.files)} className="sr-only" />
+          <motion.span animate={{ y: over ? -6 : 0 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}><FileText aria-hidden strokeWidth={1.4} className="size-12 text-link" /></motion.span>
+          <span className="mt-4 max-w-full break-words text-xl font-semibold">{file ? file.name : over ? "Drop it here" : "Choose a PDF, or drop one here"}</span>
+          <span className="mt-1 text-muted">{file ? "Choose another file" : "Up to 50 MB"}</span>
+        </label>
+        <div className="flex flex-col gap-4">
+          <Label text="Company"><input required maxLength={255} value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Apple" className="field" /></Label>
+          <Label text="Kind of filing">
+            <select value={type} onChange={(e) => setType(e.target.value)} className="field">{TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+          </Label>
+          <button disabled={busy || !file || !company.trim()} className="btn mt-auto">{busy ? "Uploading" : "Upload filing"}</button>
+          {busy && <Working label="Reading the document so reports can search it" />}
         </div>
+      </form>
+      <div className="mt-4"><Problem>{error}</Problem></div>
 
-        {file && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="space-y-3">
-            <input placeholder="Company Name" value={company} onChange={(e) => setCompany(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand/30 transition-all" />
-            <select value={reportType} onChange={(e) => setReportType(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm focus:outline-none focus:border-brand/30 transition-all cursor-pointer">
-              {reportTypes.map((t) => <option key={t} value={t} className="bg-[#111]">{t}</option>)}
-            </select>
-
-            {/* Progress Bar */}
-            {uploading && (
-              <div className="w-full h-2 rounded-full bg-foreground/[0.04] overflow-hidden">
-                <motion.div initial={{ width: 0 }} animate={{ width: `${uploadProgress}%` }} transition={{ type: "spring", stiffness: 50, damping: 20 }} className="h-full rounded-full bg-brand" />
-              </div>
-            )}
-
-            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={handleUpload} disabled={uploading || !company.trim()} className="w-full py-3 rounded-xl bg-brand text-brand-ink text-sm font-semibold disabled:opacity-50 cursor-pointer">
-              {uploading ? "Uploading..." : "Upload & Process"}
-            </motion.button>
-          </motion.div>
-        )}
-      </motion.div>
-
-      {error && <p role="alert" className="text-sm text-down">{error}</p>}
-
-      {/* Document List */}
-      {loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <SkeletonCard /><SkeletonCard /><SkeletonCard />
-        </div>
-      )}
-
-      {!loading && documents.length === 0 && (
-        <motion.div variants={fadeUp} initial="hidden" animate="visible" className="flex flex-col items-center justify-center py-16 text-center">
-          <motion.div animate={{ y: [0, -8, 0] }} transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}>
-            <div className="w-16 h-16 rounded-2xl bg-foreground/[0.04] border border-foreground/[0.06] flex items-center justify-center mb-6">
-              <FileText className="w-7 h-7 text-muted-foreground" />
-            </div>
-          </motion.div>
-          <p className="text-muted-foreground text-sm">No documents uploaded yet</p>
-        </motion.div>
-      )}
-
-      {!loading && documents.length > 0 && (
-        <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {documents.map((doc: Document, i: number) => (
-            <motion.div key={doc.id || i} variants={staggerItem}>
-              <SpatialCard hoverGlow="blue">
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-brand/10"><FileText className="w-3.5 h-3.5 text-brand" /></div>
-                    <div>
-                      <p className="text-sm font-medium text-foreground truncate max-w-[160px]">{doc.filename || doc.file_name}</p>
-                      <p className="text-xs text-muted-foreground">{doc.company}</p>
-                    </div>
-                  </div>
-                  <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => handleDelete(doc.id)} className="p-1.5 rounded-lg hover:bg-down/10 transition-colors cursor-pointer">
-                    <Trash2 className="w-3.5 h-3.5 text-muted-foreground hover:text-down" />
-                  </motion.button>
+      <h2 className="mb-3 mt-12 text-2xl font-semibold">Your filings</h2>
+      {!documents ? <Skeleton className="h-32" /> : !documents.length ? <p className="text-muted">Nothing uploaded yet. Reports use a company’s filings once they are here.</p> : (
+        <ul className="border-t border-line">
+          <AnimatePresence initial={false}>
+            {documents.map((d) => (
+              <motion.li key={d.id} layout initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.35 }} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 border-b border-line py-4 sm:grid-cols-[1.4fr_1fr_8rem_auto]">
+                <div className="min-w-0">
+                  <p className="break-words text-lg font-medium">{d.filename}</p>
+                  <p className="text-muted">{d.company}, {d.report_type}</p>
                 </div>
-                <p className="text-xs text-muted-foreground mb-3">{doc.report_type}</p>
-                <div className="flex items-center gap-1.5">
-                  {doc.processed || doc.is_embedded ? (
-                    <><CheckCircle className="w-3 h-3 text-up" /><span className="text-xs text-up">Indexed</span></>
-                  ) : (
-                    <><Clock className="w-3 h-3 text-warn animate-data-pulse" /><span className="text-xs text-warn">Processing</span></>
-                  )}
-                </div>
-              </SpatialCard>
-            </motion.div>
-          ))}
-        </motion.div>
+                <p className="row-start-2 sm:row-start-auto">{d.processed ? "Ready to search" : "Still being read"}</p>
+                <p className="hidden text-muted sm:block">{day(d.upload_date)}</p>
+                <button type="button" onClick={() => remove(d)} aria-label={`Delete ${d.filename}`} className="btn-quiet">Delete</button>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
       )}
-    </PageTransition>
+    </>
   );
 }
