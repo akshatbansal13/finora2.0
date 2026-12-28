@@ -21,20 +21,20 @@ interface MetricCardProps {
 
 const accentMap = {
   emerald: {
-    bg: "bg-emerald-500/10",
-    text: "text-emerald-400",
+    bg: "bg-up/10",
+    text: "text-up",
   },
   blue: {
-    bg: "bg-blue-500/10",
-    text: "text-blue-400",
+    bg: "bg-brand/10",
+    text: "text-brand",
   },
   cyan: {
-    bg: "bg-cyan-500/10",
-    text: "text-cyan-400",
+    bg: "bg-brand/10",
+    text: "text-brand",
   },
   purple: {
-    bg: "bg-purple-500/10",
-    text: "text-purple-400",
+    bg: "bg-brand/10",
+    text: "text-brand",
   },
 };
 
@@ -95,8 +95,8 @@ export default function MetricCard({
               className={cn(
                 "text-xs font-semibold px-2 py-1 rounded-md",
                 change >= 0
-                  ? "text-[#34C759] bg-[#34C759]/10"
-                  : "text-[#FF453A] bg-[#FF453A]/10"
+                  ? "text-up bg-up/10"
+                  : "text-down bg-down/10"
               )}
             >
               {change >= 0 ? "+" : ""}

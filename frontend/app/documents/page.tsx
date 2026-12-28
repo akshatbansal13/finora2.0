@@ -84,7 +84,7 @@ export default function DocumentsPage() {
     <PageTransition className="space-y-6">
       {/* Header */}
       <motion.div variants={fadeUp} initial="hidden" animate="visible">
-        <h1 className="text-3xl font-bold tracking-tight">Document Management</h1>
+        <h1 className="page-title">Document Management</h1>
         <p className="text-muted-foreground mt-1 text-sm">Upload financial reports for RAG-powered analysis</p>
       </motion.div>
 
@@ -95,7 +95,7 @@ export default function DocumentsPage() {
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           onClick={() => fileRef.current?.click()}
-          className={`relative border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-all duration-300 ${dragging ? "border-emerald-500/40 bg-emerald-500/[0.03]" : "border-white/[0.08] hover:border-white/[0.15] hover:bg-white/[0.02]"} ${dragging ? "animate-glow-pulse" : ""}`}
+          className={`relative border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-all duration-300 ${dragging ? "border-brand/40 bg-up/[0.03]" : "border-foreground/[0.08] hover:border-foreground/[0.15] hover:bg-foreground/[0.02]"} ${dragging ? "animate-glow-pulse" : ""}`}
         >
           <input ref={fileRef} type="file" accept=".pdf" onChange={handleFileChange} className="hidden" />
           <motion.div animate={{ y: [0, -5, 0] }} transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}>
@@ -103,9 +103,9 @@ export default function DocumentsPage() {
           </motion.div>
           {file ? (
             <div className="flex items-center justify-center gap-2">
-              <File className="w-4 h-4 text-emerald-400" />
-              <span className="text-sm text-white font-medium">{file.name}</span>
-              <button onClick={(e) => { e.stopPropagation(); setFile(null); }} className="p-1 rounded hover:bg-white/[0.06] cursor-pointer"><X className="w-3 h-3 text-muted-foreground" /></button>
+              <File className="w-4 h-4 text-up" />
+              <span className="text-sm text-foreground font-medium">{file.name}</span>
+              <button onClick={(e) => { e.stopPropagation(); setFile(null); }} className="p-1 rounded hover:bg-foreground/[0.06] cursor-pointer"><X className="w-3 h-3 text-muted-foreground" /></button>
             </div>
           ) : (
             <>
@@ -117,26 +117,26 @@ export default function DocumentsPage() {
 
         {file && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} className="space-y-3">
-            <input placeholder="Company Name" value={company} onChange={(e) => setCompany(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] text-white text-sm placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/30 transition-all" />
-            <select value={reportType} onChange={(e) => setReportType(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] text-white text-sm focus:outline-none focus:border-emerald-500/30 transition-all cursor-pointer">
+            <input placeholder="Company Name" value={company} onChange={(e) => setCompany(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand/30 transition-all" />
+            <select value={reportType} onChange={(e) => setReportType(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm focus:outline-none focus:border-brand/30 transition-all cursor-pointer">
               {reportTypes.map((t) => <option key={t} value={t} className="bg-[#111]">{t}</option>)}
             </select>
 
             {/* Progress Bar */}
             {uploading && (
-              <div className="w-full h-2 rounded-full bg-white/[0.04] overflow-hidden">
-                <motion.div initial={{ width: 0 }} animate={{ width: `${uploadProgress}%` }} transition={{ type: "spring", stiffness: 50, damping: 20 }} className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-blue-500" />
+              <div className="w-full h-2 rounded-full bg-foreground/[0.04] overflow-hidden">
+                <motion.div initial={{ width: 0 }} animate={{ width: `${uploadProgress}%` }} transition={{ type: "spring", stiffness: 50, damping: 20 }} className="h-full rounded-full bg-brand" />
               </div>
             )}
 
-            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={handleUpload} disabled={uploading || !company.trim()} className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-blue-500 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer">
+            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={handleUpload} disabled={uploading || !company.trim()} className="w-full py-3 rounded-xl bg-brand text-brand-ink text-sm font-semibold disabled:opacity-50 cursor-pointer">
               {uploading ? "Uploading..." : "Upload & Process"}
             </motion.button>
           </motion.div>
         )}
       </motion.div>
 
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-sm text-down">{error}</p>}
 
       {/* Document List */}
       {loading && (
@@ -148,7 +148,7 @@ export default function DocumentsPage() {
       {!loading && documents.length === 0 && (
         <motion.div variants={fadeUp} initial="hidden" animate="visible" className="flex flex-col items-center justify-center py-16 text-center">
           <motion.div animate={{ y: [0, -8, 0] }} transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}>
-            <div className="w-16 h-16 rounded-2xl bg-white/[0.04] border border-white/[0.06] flex items-center justify-center mb-6">
+            <div className="w-16 h-16 rounded-2xl bg-foreground/[0.04] border border-foreground/[0.06] flex items-center justify-center mb-6">
               <FileText className="w-7 h-7 text-muted-foreground" />
             </div>
           </motion.div>
@@ -163,22 +163,22 @@ export default function DocumentsPage() {
               <SpatialCard hoverGlow="blue">
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-blue-500/10"><FileText className="w-3.5 h-3.5 text-blue-400" /></div>
+                    <div className="p-1.5 rounded-lg bg-brand/10"><FileText className="w-3.5 h-3.5 text-brand" /></div>
                     <div>
-                      <p className="text-sm font-medium text-white truncate max-w-[160px]">{doc.filename || doc.file_name}</p>
+                      <p className="text-sm font-medium text-foreground truncate max-w-[160px]">{doc.filename || doc.file_name}</p>
                       <p className="text-xs text-muted-foreground">{doc.company}</p>
                     </div>
                   </div>
-                  <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => handleDelete(doc.id)} className="p-1.5 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer">
-                    <Trash2 className="w-3.5 h-3.5 text-muted-foreground hover:text-red-400" />
+                  <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => handleDelete(doc.id)} className="p-1.5 rounded-lg hover:bg-down/10 transition-colors cursor-pointer">
+                    <Trash2 className="w-3.5 h-3.5 text-muted-foreground hover:text-down" />
                   </motion.button>
                 </div>
                 <p className="text-xs text-muted-foreground mb-3">{doc.report_type}</p>
                 <div className="flex items-center gap-1.5">
                   {doc.processed || doc.is_embedded ? (
-                    <><CheckCircle className="w-3 h-3 text-emerald-400" /><span className="text-xs text-emerald-400">Indexed</span></>
+                    <><CheckCircle className="w-3 h-3 text-up" /><span className="text-xs text-up">Indexed</span></>
                   ) : (
-                    <><Clock className="w-3 h-3 text-amber-400 animate-data-pulse" /><span className="text-xs text-amber-400">Processing</span></>
+                    <><Clock className="w-3 h-3 text-warn animate-data-pulse" /><span className="text-xs text-warn">Processing</span></>
                   )}
                 </div>
               </SpatialCard>

@@ -20,7 +20,7 @@ function CustomTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
     <div className="glass-strong rounded-xl px-4 py-3 text-sm space-y-1">
-      <p className="text-white font-semibold">{label}</p>
+      <p className="text-foreground font-semibold">{label}</p>
       {payload.map((p: any, i: number) => (
         <p key={i} style={{ color: p.color }} className="text-xs">
           {p.name}: {(p.value * 100).toFixed(1)}%
@@ -40,15 +40,15 @@ export default function ComparisonChart({
       {title && <h3 className="text-sm font-medium text-muted-foreground mb-6">{title}</h3>}
       <ResponsiveContainer width="100%" height={height}>
         <BarChart data={data} barGap={4}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
           <XAxis
             dataKey="name"
-            tick={{ fontSize: 11, fill: "#737373" }}
-            axisLine={{ stroke: "rgba(255,255,255,0.06)" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+            axisLine={{ stroke: "var(--border)" }}
             tickLine={false}
           />
           <YAxis
-            tick={{ fontSize: 11, fill: "#737373" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
             axisLine={false}
             tickLine={false}
             tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
@@ -57,7 +57,7 @@ export default function ComparisonChart({
           <Bar
             dataKey="current"
             name="Current"
-            fill="#737373"
+            fill="var(--muted-foreground)"
             radius={[4, 4, 0, 0]}
             animationDuration={1000}
             animationEasing="ease-out"
@@ -65,7 +65,7 @@ export default function ComparisonChart({
           <Bar
             dataKey="optimized"
             name="Optimized"
-            fill="#10b981"
+            fill="var(--up)"
             radius={[4, 4, 0, 0]}
             animationDuration={1200}
             animationEasing="ease-out"

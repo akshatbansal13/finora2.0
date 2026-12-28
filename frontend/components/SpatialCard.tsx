@@ -14,11 +14,11 @@ interface SpatialCardProps {
 }
 
 const glowColors = {
-  emerald: "hover:shadow-[0_0_30px_rgba(16,185,129,0.15)] hover:border-emerald-500/30",
-  blue: "hover:shadow-[0_0_30px_rgba(59,130,246,0.15)] hover:border-blue-500/30",
-  cyan: "hover:shadow-[0_0_30px_rgba(6,182,212,0.15)] hover:border-cyan-500/30",
-  purple: "hover:shadow-[0_0_30px_rgba(139,92,246,0.15)] hover:border-purple-500/30",
-  rose: "hover:shadow-[0_0_30px_rgba(244,63,94,0.15)] hover:border-rose-500/30",
+  emerald: "hover:shadow-[0_0_30px_var(--glow)] hover:border-brand/30",
+  blue: "hover:shadow-[0_0_30px_var(--glow)] hover:border-brand/30",
+  cyan: "hover:shadow-[0_0_30px_var(--glow)] hover:border-brand/30",
+  purple: "hover:shadow-[0_0_30px_var(--glow)] hover:border-brand/30",
+  rose: "hover:shadow-[0_0_30px_var(--glow)] hover:border-down/30",
   none: "",
 };
 

@@ -127,7 +127,7 @@ export default function DashboardPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[80vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
+        <Loader2 className="w-8 h-8 animate-spin text-up" />
       </div>
     );
   }
@@ -137,7 +137,7 @@ export default function DashboardPage() {
       {/* Header */}
       <motion.div variants={fadeUp} initial="hidden" animate="visible" className="mb-2">
         <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase mb-2">Overview</p>
-        <h1 className="text-4xl font-bold tracking-tight font-[family-name:var(--font-outfit)]">Dashboard</h1>
+        <h1 className="page-title">Dashboard</h1>
       </motion.div>
 
       {/* Metric Cards */}
@@ -168,7 +168,7 @@ export default function DashboardPage() {
           />
           
           <div className="relative">
-            <div className="absolute -inset-1 bg-gradient-to-r from-[#5E5CE6]/30 to-[#0071E3]/30 blur-xl opacity-50 animate-pulse rounded-3xl" />
+            <div className="absolute -inset-1 bg-gradient-to-r from-brand/25 to-brand/5 blur-xl opacity-50 animate-pulse rounded-3xl" />
             <MetricCard 
               size="compact" 
               title="Recent AI Scans" 
@@ -230,7 +230,7 @@ export default function DashboardPage() {
                   className="flex items-center justify-between p-4 rounded-2xl material-1 hover:material-2 hover:-translate-y-1 transition-all duration-300 group"
                 >
                   <div className="flex items-center gap-4">
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${t.transaction_type === "BUY" ? "bg-[#34C759]/10 text-[#34C759]" : "bg-[#FF453A]/10 text-[#FF453A]"}`}>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${t.transaction_type === "BUY" ? "bg-up/10 text-up" : "bg-down/10 text-down"}`}>
                       {t.transaction_type === "BUY" ? <ArrowUpRight className="w-5 h-5" /> : <ArrowDownRight className="w-5 h-5" />}
                     </div>
                     <div>
@@ -254,8 +254,8 @@ export default function DashboardPage() {
       {/* AI Recommendations */}
       <SpatialCard tier={3} hoverGlow="blue" delay={0.7}>
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-[#5E5CE6]/20 flex items-center justify-center border border-[#5E5CE6]/30">
-            <Sparkles className="w-5 h-5 text-[#5E5CE6]" />
+          <div className="w-10 h-10 rounded-xl bg-brand/20 flex items-center justify-center border border-brand/30">
+            <Sparkles className="w-5 h-5 text-brand" />
           </div>
           <h3 className="text-lg font-semibold tracking-tight font-[family-name:var(--font-outfit)]">Recent AI Insights</h3>
         </div>

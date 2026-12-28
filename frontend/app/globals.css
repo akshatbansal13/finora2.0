@@ -6,6 +6,7 @@
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bodoni), ui-serif, Georgia, serif;
   
   --color-background: var(--background);
   --color-background-deep: var(--background-deep);
@@ -22,6 +23,11 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-warn: var(--warn);
   --color-accent-blue: var(--accent-blue);
   --color-ai-accent: var(--ai-accent);
   --color-destructive: var(--destructive);
@@ -44,7 +50,47 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Light theme. Dark is the default and is set by the class on <html>. */
 :root {
+  color-scheme: light;
+  --background: #f7f6f2;
+  --background-deep: #efeee8;
+  --foreground: #16181b;
+  --card: #ffffff;
+  --card-foreground: #16181b;
+  --popover: #ffffff;
+  --popover-foreground: #16181b;
+  --primary: #16181b;
+  --primary-foreground: #ffffff;
+  --secondary: #ecebe5;
+  --secondary-foreground: #16181b;
+  --muted: #f1f0eb;
+  --muted-foreground: #5b5f66;
+  --accent: #ecebe5;
+  --accent-foreground: #16181b;
+  --brand: #85600f;
+  --brand-ink: #ffffff;
+  --up: #08771a;
+  --down: #c22c2f;
+  --warn: #8a5a00;
+  --glow: rgb(216 180 106 / 0.3);
+  --shade: rgb(60 50 30 / 0.1);
+  --accent-blue: #0060c0;
+  --ai-accent: #4c4ac8;
+  --destructive: #c22c2f;
+  --border: #e0dfd8;
+  --input: #cfcec6;
+  --ring: #85600f;
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --radius: 0.75rem;
+}
+
+.dark {
+  color-scheme: dark;
   --background: #000000;
   --background-deep: #0A0E12;
   --foreground: #F5F5F7;
@@ -60,26 +106,24 @@
   --muted-foreground: #A1A1A6;
   --accent: #2C2C2E;
   --accent-foreground: #F5F5F7;
+  --brand: #d8b46a;
+  --brand-ink: #1a1408;
+  --up: #3ecb63;
+  --down: #f47577;
+  --warn: #e3ad45;
+  --glow: rgb(216 180 106 / 0.13);
+  --shade: rgb(0 0 0 / 0.35);
   --accent-blue: #0071E3;
   --ai-accent: #5E5CE6;
-  --destructive: #ff453a;
+  --destructive: #f47577;
   --border: #2C2C2E;
   --input: #2C2C2E;
-  --ring: rgba(255, 255, 255, 0.2);
-  --chart-1: #34c759;
-  --chart-2: #007aff;
-  --chart-3: #5856d6;
-  --chart-4: #ff9500;
-  --chart-5: #ff2d55;
-  --radius: 0.75rem;
-  --sidebar: #1D1D1F;
-  --sidebar-foreground: #F5F5F7;
-  --sidebar-primary: #007aff;
-  --sidebar-primary-foreground: #F5F5F7;
-  --sidebar-accent: #2C2C2E;
-  --sidebar-accent-foreground: #F5F5F7;
-  --sidebar-border: #2C2C2E;
-  --sidebar-ring: rgba(255, 255, 255, 0.2);
+  --ring: #d8b46a;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
 }
 
 /* ============================================================
@@ -167,6 +211,10 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
   }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+  }
 
   /* Custom scrollbar */
   ::-webkit-scrollbar {
@@ -177,11 +225,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
+    background: color-mix(in srgb, var(--foreground) 10%, transparent);
     border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.2);
+    background: color-mix(in srgb, var(--foreground) 20%, transparent);
   }
 }
 
@@ -190,36 +238,36 @@
    ============================================================ */
 
 .material-1 {
-  background-color: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: color-mix(in srgb, var(--foreground) 3%, transparent);
+  border: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
 .material-2, .glass {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.01) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--foreground) 6%, transparent) 0%, color-mix(in srgb, var(--foreground) 1%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
   backdrop-filter: blur(24px) saturate(160%);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 32px var(--shade);
   position: relative;
 }
 
 .material-3, .glass-strong {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12); /* Slightly brighter border */
+  background: linear-gradient(135deg, color-mix(in srgb, var(--foreground) 10%, transparent) 0%, color-mix(in srgb, var(--foreground) 3%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent); /* Slightly brighter border */
   backdrop-filter: blur(40px) saturate(180%);
   -webkit-backdrop-filter: blur(40px) saturate(180%);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 60px var(--shade);
   position: relative;
 }
 
 .material-4, .glass-navbar {
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.15); /* Slightly brighter border */
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--foreground) 15%, transparent); /* Slightly brighter border */
   backdrop-filter: blur(56px) saturate(200%);
   -webkit-backdrop-filter: blur(56px) saturate(200%);
-  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 32px 80px var(--shade);
   position: relative;
 }
 
@@ -231,11 +279,34 @@
   inset: 0;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(to bottom right, rgba(255, 255, 255, 0.25), transparent);
+  background: linear-gradient(to bottom right, color-mix(in srgb, var(--foreground) 25%, transparent), transparent);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
+}
+
+/* The dock floats over scrolling text, so it is nearly solid. */
+.material-dock {
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 16px 48px var(--shade);
+}
+
+.studio-light {
+  background:
+    radial-gradient(70rem 34rem at 78% -8%, var(--glow), transparent 70%),
+    radial-gradient(60rem 30rem at 8% 108%, var(--glow), transparent 75%);
+}
+
+.page-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.25rem, 4vw, 3.5rem);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 .premium-noise {
@@ -273,3 +344,4 @@
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
+

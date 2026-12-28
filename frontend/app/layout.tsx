@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Outfit, Inter } from "next/font/google";
+import { Bodoni_Moda, Inter, Outfit } from "next/font/google";
 import ClientLayout from "@/components/ClientLayout";
 import "./globals.css";
 
@@ -12,6 +12,13 @@ const outfit = Outfit({
 const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin"],
+  display: "swap",
+});
+
+const bodoni = Bodoni_Moda({
+  variable: "--font-bodoni",
+  subsets: ["latin"],
+  weight: "500",
   display: "swap",
 });
 
@@ -28,9 +35,12 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${outfit.variable} ${inter.variable} h-full antialiased dark`}
+      className={`${outfit.variable} ${inter.variable} ${bodoni.variable} h-full antialiased dark`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full bg-background text-foreground font-sans tracking-tight selection:bg-white/20 selection:text-white">
+      <body className="min-h-full bg-background text-foreground font-sans tracking-tight selection:bg-brand/30">
+        {/* Runs before the first paint, so a saved light theme never flashes dark. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("finora.theme")==="light")document.documentElement.classList.remove("dark")}catch{}` }} />
         <ClientLayout>{children}</ClientLayout>
       </body>
     </html>

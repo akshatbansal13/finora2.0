@@ -2,110 +2,62 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion, useMotionValue, useTransform, useSpring } from "framer-motion";
-import {
-  LayoutDashboard, TrendingUp, Briefcase, LineChart,
-  Sparkles, FileText, Upload
-} from "lucide-react";
 import { useRef } from "react";
+import { motion, useMotionValue, useSpring, useTransform, type MotionValue } from "framer-motion";
+import { Briefcase, FileText, LineChart, Sparkles, Upload, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const dockItems = [
-  { name: "Portfolio", href: "/portfolio" },
-  { name: "Trading", href: "/trading" },
-  { name: "Optimization", href: "/optimization" },
-  { name: "Reports", href: "/reports" },
-  { name: "Documents", href: "/documents" },
+const ITEMS: { name: string; href: string; icon: LucideIcon }[] = [
+  { name: "Portfolio", href: "/portfolio", icon: Briefcase },
+  { name: "Trading", href: "/trading", icon: LineChart },
+  { name: "Optimize", href: "/optimization", icon: Sparkles },
+  { name: "Reports", href: "/reports", icon: FileText },
+  { name: "Documents", href: "/documents", icon: Upload },
 ];
 
-function getIconFor(name: string) {
-  switch (name) {
-    case "Dashboard": return <LayoutDashboard className="w-5 h-5" />;
-    case "Analysis": return <TrendingUp className="w-5 h-5" />;
-    case "Portfolio": return <Briefcase className="w-5 h-5" />;
-    case "Trading": return <LineChart className="w-5 h-5" />;
-    case "Optimization": return <Sparkles className="w-5 h-5" />;
-    case "Reports": return <FileText className="w-5 h-5" />;
-    case "Documents": return <Upload className="w-5 h-5" />;
-    default: return <div className="w-5 h-5 bg-red-500 rounded-full" />;
-  }
-}
-
-function DockIcon({ item, isActive, mouseX }: { item: any, isActive: boolean, mouseX: any }) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  const distance = useTransform(mouseX, (val: number) => {
-    const bounds = ref.current?.getBoundingClientRect() ?? { x: 0, width: 0 };
-    return val - bounds.x - bounds.width / 2;
+function DockItem({ name, href, icon: Icon, active, pointer }: (typeof ITEMS)[number] & { active: boolean; pointer: MotionValue<number> }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const near = useTransform(pointer, (x) => {
+    const box = ref.current?.getBoundingClientRect();
+    return box ? x - box.x - box.width / 2 : Infinity;
   });
-
-  const widthSync = useTransform(distance, [-150, 0, 150], [40, 60, 40]);
-  const width = useSpring(widthSync, { mass: 0.1, stiffness: 150, damping: 12 });
+  // The icon grows upwards as the pointer comes near; the name under it stays still.
+  const scale = useSpring(useTransform(near, [-110, 0, 110], [1, 1.45, 1]), { mass: 0.1, stiffness: 170, damping: 13 });
 
   return (
-    <Link href={item.href} aria-label={item.name} aria-current={isActive ? "page" : undefined}>
-      <motion.div
-        ref={ref}
-        style={{ width, height: width }}
-        className="relative flex items-center justify-center rounded-full transition-colors group"
-      >
-        {/* Hover background */}
-        <div className="absolute inset-0 rounded-full opacity-0 group-hover:opacity-100 bg-white/5 transition-opacity" />
-        
-        {isActive && (
-          <motion.div
-            layoutId="dock-active"
-            className="absolute inset-0 bg-white/10 rounded-full"
-            transition={{ type: "spring", stiffness: 220, damping: 28 }}
-          />
-        )}
-        
-        {/* Icon */}
-        <div className={cn("absolute inset-0 z-10 transition-colors duration-200 flex items-center justify-center", isActive ? "text-accent-blue" : "text-muted-foreground group-hover:text-white")}>
-          {getIconFor(item.name)}
-        </div>
-        
-        {/* Tooltip */}
-        <div className="absolute top-[-40px] opacity-0 group-hover:opacity-100 scale-95 group-hover:scale-100 transition-all duration-200 pointer-events-none px-3 py-1.5 rounded-lg material-4 text-xs font-medium text-white shadow-xl">
-          {item.name}
-        </div>
-        
-        {/* Active dot indicator */}
-        {isActive && (
-          <motion.div 
-            layoutId="dock-active-dot"
-            className="absolute -bottom-1.5 w-1 h-1 rounded-full bg-accent-blue"
-            transition={{ type: "spring", stiffness: 220, damping: 28 }}
-          />
-        )}
-      </motion.div>
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "relative flex w-[4.1rem] flex-col items-center gap-1 rounded-2xl py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand sm:w-20",
+        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {active && <motion.span layoutId="dock-active" className="absolute inset-0 rounded-2xl bg-foreground/10" transition={{ type: "spring", stiffness: 220, damping: 28 }} />}
+      <motion.span ref={ref} style={{ scale }} className={cn("relative origin-bottom", active && "text-brand")}>
+        <Icon aria-hidden className="size-5" />
+      </motion.span>
+      <span className="relative">{name}</span>
     </Link>
   );
 }
 
 export default function Dock() {
   const pathname = usePathname();
-  const mouseX = useMotionValue(Infinity);
-
+  const pointer = useMotionValue(Infinity);
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
-      <motion.div
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center">
+      <motion.nav
+        aria-label="Main"
         initial={{ y: 50, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ type: "spring", stiffness: 260, damping: 26, delay: 0.2 }}
-        className="material-4 px-3 py-2 rounded-[999px] flex items-end gap-3"
-        onMouseMove={(e) => mouseX.set(e.pageX)}
-        onMouseLeave={() => mouseX.set(Infinity)}
+        className="material-dock pointer-events-auto flex rounded-3xl p-1.5"
+        onMouseMove={(e) => pointer.set(e.clientX)}
+        onMouseLeave={() => pointer.set(Infinity)}
       >
-        {dockItems.map((item) => (
-          <DockIcon 
-            key={item.name} 
-            item={item} 
-            isActive={pathname === item.href} 
-            mouseX={mouseX} 
-          />
-        ))}
-      </motion.div>
+        {ITEMS.map((item) => <DockItem key={item.href} {...item} active={pathname === item.href} pointer={pointer} />)}
+      </motion.nav>
     </div>
   );
 }

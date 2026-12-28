@@ -141,10 +141,10 @@ export default function PortfolioPage() {
       {/* Header */}
       <motion.div variants={fadeUp} initial="hidden" animate="visible" className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Portfolios</h1>
+          <h1 className="page-title">Portfolios</h1>
           <p className="text-muted-foreground mt-1 text-sm">Select a portfolio to view its dashboard</p>
         </div>
-        <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={() => setShowCreate(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-blue-500 text-white text-sm font-semibold cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.15)]">
+        <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={() => setShowCreate(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-brand-ink text-sm font-semibold cursor-pointer">
           <Plus className="w-4 h-4" /> Create
         </motion.button>
       </motion.div>
@@ -161,16 +161,16 @@ export default function PortfolioPage() {
         <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {portfolios.map((p: any) => (
             <motion.div key={p.id} variants={staggerItem}>
-              <SpatialCard hoverGlow={selected?.id === p.id ? "emerald" : "blue"} className={`cursor-pointer ${selected?.id === p.id ? "border-emerald-500/30 shadow-[0_0_20px_rgba(16,185,129,0.1)]" : ""}`}>
+              <SpatialCard hoverGlow={selected?.id === p.id ? "emerald" : "blue"} className={`cursor-pointer ${selected?.id === p.id ? "border-brand/30" : ""}`}>
                 <div onClick={() => selectPortfolio(p)}>
                   <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold text-white">{p.name}</h3>
-                    <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }} className="p-1.5 rounded-lg hover:bg-red-500/10 transition-colors cursor-pointer">
-                      <Trash2 className="w-3.5 h-3.5 text-muted-foreground hover:text-red-400" />
+                    <h3 className="text-sm font-semibold text-foreground">{p.name}</h3>
+                    <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }} className="p-1.5 rounded-lg hover:bg-down/10 transition-colors cursor-pointer">
+                      <Trash2 className="w-3.5 h-3.5 text-muted-foreground hover:text-down" />
                     </motion.button>
                   </div>
                   {p.description && <p className="text-xs text-muted-foreground mb-3">{p.description}</p>}
-                  <p className="text-lg font-bold text-white">${(p.current_balance || p.initial_balance || 0).toLocaleString()}</p>
+                  <p className="text-lg font-bold text-foreground">${(p.current_balance || p.initial_balance || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                 </div>
               </SpatialCard>
             </motion.div>
@@ -181,39 +181,39 @@ export default function PortfolioPage() {
       {/* Dashboard View for Selected Portfolio */}
       <AnimatePresence mode="wait">
         {selected && (
-          <motion.div key={selected.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="pt-8 mt-8 border-t border-white/5 space-y-8">
+          <motion.div key={selected.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }} className="pt-8 mt-8 border-t border-foreground/5 space-y-8">
             
             <div className="flex items-center justify-between mb-2">
               <div>
-                <p className="text-xs font-semibold tracking-widest text-emerald-400 uppercase mb-1">Dashboard</p>
-                <h2 className="text-3xl font-bold tracking-tight font-[family-name:var(--font-outfit)] text-white">{selected.name}</h2>
+                <p className="text-xs font-semibold tracking-widest text-up uppercase mb-1">Dashboard</p>
+                <h2 className="text-3xl font-bold tracking-tight font-[family-name:var(--font-outfit)] text-foreground">{selected.name}</h2>
               </div>
 
             </div>
 
             {loadingDetail ? (
-              <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-emerald-500" /></div>
+              <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-up" /></div>
             ) : perf ? (
               <>
                 {/* Metric Cards */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   <div className="lg:col-span-8 flex flex-col h-full">
-                    <SpatialCard tier={2} delay={0} className="h-full flex flex-col justify-between p-8 border-emerald-500/20 relative overflow-hidden">
-                      <div className="absolute top-0 left-0 w-1 h-full bg-emerald-500/50" />
+                    <SpatialCard tier={2} delay={0} className="h-full flex flex-col justify-between p-8 border-brand/20 relative overflow-hidden">
+                      <div className="absolute top-0 left-0 w-1 h-full bg-up/50" />
                       
                       <div className="flex flex-col h-full w-full">
                         {/* Top Area: Value */}
                         <div className="flex items-center gap-4 mb-6">
-                          <div className="w-12 h-12 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.2)]">
+                          <div className="w-12 h-12 rounded-xl bg-up/20 flex items-center justify-center text-up">
                             <Wallet className="w-6 h-6" />
                           </div>
                           <div>
                             <h3 className="text-xs font-bold tracking-widest text-muted-foreground uppercase">Portfolio Value (Cash + Equity)</h3>
                             <div className="flex items-end gap-3 mt-1">
-                              <p className="text-5xl font-bold tracking-tight font-[family-name:var(--font-outfit)] text-white">
+                              <p className="text-5xl font-bold tracking-tight font-[family-name:var(--font-outfit)] text-foreground">
                                 ${perf.current_portfolio_value?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
                               </p>
-                              <div className={`flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full text-xs font-bold ${perf.total_return_pct >= 0 ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>
+                              <div className={`flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full text-xs font-bold ${perf.total_return_pct >= 0 ? "bg-up/10 text-up" : "bg-down/10 text-down"}`}>
                                 {perf.total_return_pct >= 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
                                 {Math.abs(perf.total_return_pct || 0).toFixed(2)}%
                               </div>
@@ -224,34 +224,34 @@ export default function PortfolioPage() {
                         {/* Middle Area: Sparkline & Allocation Bar filling the empty space */}
                         <div className="flex-1 flex flex-col justify-center min-h-[120px] mb-8">
                           <div className="flex-1 w-full opacity-80 min-h-[80px]">
-                            {chartData.length > 0 && <SparklineChart data={chartData} color={perf.total_return_pct >= 0 ? "#10b981" : "#ef4444"} />}
+                            {chartData.length > 0 && <SparklineChart data={chartData} color={perf.total_return_pct >= 0 ? "var(--up)" : "var(--down)"} />}
                           </div>
                           
                           <div className="w-full mt-4">
                             <div className="flex justify-between text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">
-                              <span className="text-cyan-500">Cash ({(perf.cash_balance / perf.current_portfolio_value * 100 || 0).toFixed(1)}%)</span>
-                              <span className="text-emerald-500">Equities ({(perf.total_invested / perf.current_portfolio_value * 100 || 0).toFixed(1)}%)</span>
+                              <span className="text-brand">Cash ({(perf.cash_balance / perf.current_portfolio_value * 100 || 0).toFixed(1)}%)</span>
+                              <span className="text-up">Equities ({(perf.total_invested / perf.current_portfolio_value * 100 || 0).toFixed(1)}%)</span>
                             </div>
-                            <div className="h-2 w-full rounded-full bg-white/5 flex overflow-hidden">
-                              <div className="h-full bg-cyan-500" style={{ width: `${(perf.cash_balance / perf.current_portfolio_value * 100) || 0}%` }} />
-                              <div className="h-full bg-emerald-500" style={{ width: `${(perf.total_invested / perf.current_portfolio_value * 100) || 0}%` }} />
+                            <div className="h-2 w-full rounded-full bg-foreground/5 flex overflow-hidden">
+                              <div className="h-full bg-brand" style={{ width: `${(perf.cash_balance / perf.current_portfolio_value * 100) || 0}%` }} />
+                              <div className="h-full bg-up" style={{ width: `${(perf.total_invested / perf.current_portfolio_value * 100) || 0}%` }} />
                             </div>
                           </div>
                         </div>
 
                         {/* Bottom Area: Details */}
-                        <div className="grid grid-cols-3 gap-6 pt-6 border-t border-white/5 mt-auto">
+                        <div className="grid grid-cols-3 gap-6 pt-6 border-t border-foreground/5 mt-auto">
                         <div>
                           <p className="text-xs text-muted-foreground font-semibold mb-1 uppercase tracking-wider">Initial Balance</p>
-                          <p className="text-xl font-medium text-white">${selected.initial_balance?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                          <p className="text-xl font-medium text-foreground">${selected.initial_balance?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
                         </div>
                         <div>
                           <p className="text-xs text-muted-foreground font-semibold mb-1 uppercase tracking-wider">Total Invested</p>
-                          <p className="text-xl font-medium text-white">${perf.total_invested?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                          <p className="text-xl font-medium text-foreground">${perf.total_invested?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
                         </div>
                         <div>
                           <p className="text-xs text-muted-foreground font-semibold mb-1 uppercase tracking-wider">Net P&L</p>
-                          <p className={`text-xl font-medium ${perf.total_profit_loss >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                          <p className={`text-xl font-medium ${perf.total_profit_loss >= 0 ? "text-up" : "text-down"}`}>
                             {perf.total_profit_loss >= 0 ? "+" : ""}${perf.total_profit_loss?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
                           </p>
                         </div>
@@ -264,17 +264,17 @@ export default function PortfolioPage() {
                     <MetricCard size="compact" title="Cash Balance" value={perf.cash_balance} prefix="$" icon={DollarSign} accent="cyan" delay={0.2} />
                     
                     {/* Quick Trade Widget */}
-                    <SpatialCard tier={2} delay={0.3} className="p-4 flex-1 flex flex-col justify-center border-emerald-500/10">
-                      <h3 className="text-sm font-semibold text-white mb-3">Quick Trade</h3>
+                    <SpatialCard tier={2} delay={0.3} className="p-4 flex-1 flex flex-col justify-center border-brand/10">
+                      <h3 className="text-sm font-semibold text-foreground mb-3">Quick Trade</h3>
                       <div className="flex gap-2 mb-2">
-                        <input placeholder="Ticker" value={tradeForm.ticker} onChange={e => setTradeForm({...tradeForm, ticker: e.target.value.toUpperCase()})} className="w-full px-3 py-2 rounded-lg bg-white/[0.04] border border-white/[0.06] text-white text-sm focus:outline-none focus:border-emerald-500/30" />
-                        <input type="number" min="1" value={tradeForm.qty} onChange={e => setTradeForm({...tradeForm, qty: parseInt(e.target.value) || 1})} className="w-20 px-3 py-2 rounded-lg bg-white/[0.04] border border-white/[0.06] text-white text-sm focus:outline-none focus:border-emerald-500/30" />
+                        <input placeholder="Ticker" value={tradeForm.ticker} onChange={e => setTradeForm({...tradeForm, ticker: e.target.value.toUpperCase()})} className="w-full px-3 py-2 rounded-lg bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm focus:outline-none focus:border-brand/30" />
+                        <input type="number" min="1" value={tradeForm.qty} onChange={e => setTradeForm({...tradeForm, qty: parseInt(e.target.value) || 1})} className="w-20 px-3 py-2 rounded-lg bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm focus:outline-none focus:border-brand/30" />
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => executeTrade("BUY")} disabled={trading} className="flex-1 py-2 bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 rounded-lg text-xs font-bold transition-colors cursor-pointer">BUY</button>
-                        <button onClick={() => executeTrade("SELL")} disabled={trading} className="flex-1 py-2 bg-red-500/20 text-red-400 hover:bg-red-500/30 rounded-lg text-xs font-bold transition-colors cursor-pointer">SELL</button>
+                        <button onClick={() => executeTrade("BUY")} disabled={trading} className="flex-1 py-2 bg-up/20 text-up hover:bg-up/30 rounded-lg text-xs font-bold transition-colors cursor-pointer">BUY</button>
+                        <button onClick={() => executeTrade("SELL")} disabled={trading} className="flex-1 py-2 bg-down/20 text-down hover:bg-down/30 rounded-lg text-xs font-bold transition-colors cursor-pointer">SELL</button>
                       </div>
-                      {tradeError && <p className="text-[10px] text-red-400 mt-2">{tradeError}</p>}
+                      {tradeError && <p className="text-[10px] text-down mt-2">{tradeError}</p>}
                     </SpatialCard>
                   </div>
                 </div>
@@ -287,7 +287,7 @@ export default function PortfolioPage() {
                   <div className="overflow-x-auto p-6 pt-2">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="text-left text-xs text-muted-foreground border-b border-white/[0.06]">
+                        <tr className="text-left text-xs text-muted-foreground border-b border-foreground/[0.06]">
                           <th className="pb-3 font-semibold uppercase tracking-wider">Asset</th>
                           <th className="pb-3 font-semibold uppercase tracking-wider text-right">Qty</th>
                           <th className="pb-3 font-semibold uppercase tracking-wider text-right">Avg Buy</th>
@@ -301,16 +301,16 @@ export default function PortfolioPage() {
                           const pl = (h.current_price - h.average_buy_price) * h.quantity;
                           const plPct = h.average_buy_price > 0 ? (pl / (h.average_buy_price * h.quantity)) * 100 : 0;
                           return (
-                            <motion.tr key={i} custom={i} variants={tableRow} initial="hidden" animate="visible" className="border-b border-white/[0.03] hover:bg-white/[0.02] transition-colors">
-                              <td className="py-3 font-bold text-white flex items-center gap-2">
-                                <div className="w-6 h-6 rounded bg-emerald-500/10 flex items-center justify-center text-emerald-500 text-[10px]">{h.ticker.substring(0, 1)}</div>
+                            <motion.tr key={i} custom={i} variants={tableRow} initial="hidden" animate="visible" className="border-b border-foreground/[0.03] hover:bg-foreground/[0.02] transition-colors">
+                              <td className="py-3 font-bold text-foreground flex items-center gap-2">
+                                <div className="w-6 h-6 rounded bg-up/10 flex items-center justify-center text-up text-[10px]">{h.ticker.substring(0, 1)}</div>
                                 {h.ticker}
                               </td>
                               <td className="py-3 text-right text-muted-foreground">{h.quantity.toLocaleString()}</td>
                               <td className="py-3 text-right text-muted-foreground">${h.average_buy_price?.toFixed(2)}</td>
                               <td className="py-3 text-right text-muted-foreground">${h.current_price?.toFixed(2)}</td>
-                              <td className="py-3 text-right font-medium text-white">${h.market_value?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
-                              <td className={`py-3 text-right font-bold ${pl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                              <td className="py-3 text-right font-medium text-foreground">${h.market_value?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+                              <td className={`py-3 text-right font-bold ${pl >= 0 ? "text-up" : "text-down"}`}>
                                 {pl >= 0 ? "+" : ""}${pl.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} 
                                 <span className="text-[10px] ml-1 opacity-70">({plPct >= 0 ? "+" : ""}{plPct.toFixed(2)}%)</span>
                               </td>
@@ -319,9 +319,9 @@ export default function PortfolioPage() {
                         }) : (
                           <tr><td colSpan={6} className="py-8 text-center text-muted-foreground">No open positions.</td></tr>
                         )}
-                        <tr className="border-t border-white/10 bg-white/[0.01]">
-                          <td className="py-4 font-bold text-white" colSpan={4}>NET PNL</td>
-                          <td className={`py-4 text-right font-bold ${perf.total_profit_loss >= 0 ? "text-emerald-400" : "text-red-400"}`} colSpan={2}>
+                        <tr className="border-t border-foreground/10 bg-foreground/[0.01]">
+                          <td className="py-4 font-bold text-foreground" colSpan={4}>NET PNL</td>
+                          <td className={`py-4 text-right font-bold ${perf.total_profit_loss >= 0 ? "text-up" : "text-down"}`} colSpan={2}>
                             {perf.total_profit_loss >= 0 ? "+" : ""}${perf.total_profit_loss?.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
                           </td>
                         </tr>
@@ -347,7 +347,7 @@ export default function PortfolioPage() {
                       {history.length > 0 ? history.map((t: any, i: number) => (
                         <motion.div key={t.id || i} custom={i} variants={fadeUp} initial="hidden" animate="visible" className="flex items-center justify-between p-4 rounded-2xl material-1 hover:material-2 hover:-translate-y-1 transition-all duration-300 group">
                           <div className="flex items-center gap-4">
-                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${t.transaction_type === "BUY" ? "bg-[#34C759]/10 text-[#34C759]" : "bg-[#FF453A]/10 text-[#FF453A]"}`}>
+                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${t.transaction_type === "BUY" ? "bg-up/10 text-up" : "bg-down/10 text-down"}`}>
                               {t.transaction_type === "BUY" ? <ArrowUpRight className="w-5 h-5" /> : <ArrowDownRight className="w-5 h-5" />}
                             </div>
                             <div>
@@ -377,12 +377,12 @@ export default function PortfolioPage() {
             <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} transition={{ type: "spring", stiffness: 300, damping: 25 }} onClick={(e) => e.stopPropagation()} className="glass-strong rounded-2xl p-6 w-full max-w-md space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold">Create Portfolio</h3>
-                <button onClick={() => setShowCreate(false)} className="p-1.5 rounded-lg hover:bg-white/[0.06] cursor-pointer"><X className="w-4 h-4" /></button>
+                <button onClick={() => setShowCreate(false)} className="p-1.5 rounded-lg hover:bg-foreground/[0.06] cursor-pointer"><X className="w-4 h-4" /></button>
               </div>
-              <input placeholder="Portfolio Name" value={form.name} onChange={(e) => setForm({...form, name: e.target.value})} className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] text-white text-sm placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/30 transition-all" />
-              <textarea placeholder="Description (optional)" value={form.description} onChange={(e) => setForm({...form, description: e.target.value})} rows={2} className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] text-white text-sm placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/30 transition-all resize-none" />
-              <input type="number" placeholder="Initial Balance" value={form.initial_balance} onChange={(e) => setForm({...form, initial_balance: Number(e.target.value)})} className="w-full px-4 py-3 rounded-xl bg-white/[0.04] border border-white/[0.06] text-white text-sm placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500/30 transition-all" />
-              <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={handleCreate} disabled={creating} className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-blue-500 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer">
+              <input placeholder="Portfolio Name" value={form.name} onChange={(e) => setForm({...form, name: e.target.value})} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand/30 transition-all" />
+              <textarea placeholder="Description (optional)" value={form.description} onChange={(e) => setForm({...form, description: e.target.value})} rows={2} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand/30 transition-all resize-none" />
+              <input type="number" placeholder="Initial Balance" value={form.initial_balance} onChange={(e) => setForm({...form, initial_balance: Number(e.target.value)})} className="w-full px-4 py-3 rounded-xl bg-foreground/[0.04] border border-foreground/[0.06] text-foreground text-sm placeholder:text-muted-foreground focus:outline-none focus:border-brand/30 transition-all" />
+              <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} onClick={handleCreate} disabled={creating} className="w-full py-3 rounded-xl bg-brand text-brand-ink text-sm font-semibold disabled:opacity-50 cursor-pointer">
                 {creating ? "Creating..." : "Create Portfolio"}
               </motion.button>
             </motion.div>

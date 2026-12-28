@@ -15,13 +15,13 @@ interface AllocationChartProps {
   height?: number;
 }
 
-const COLORS = ["#10b981", "#3b82f6", "#06b6d4", "#8b5cf6", "#f59e0b", "#ef4444", "#ec4899", "#f97316"];
+const COLORS = [1, 2, 3, 4, 5].map((n) => `var(--chart-${n})`).concat("var(--muted-foreground)", "var(--brand)", "var(--down)");
 
 function CustomTooltip({ active, payload }: any) {
   if (!active || !payload?.length) return null;
   return (
     <div className="glass-strong rounded-xl px-4 py-3 text-sm">
-      <p className="text-white font-semibold">{payload[0].name}</p>
+      <p className="text-foreground font-semibold">{payload[0].name}</p>
       <p className="text-muted-foreground">{payload[0].value?.toFixed(1)}%</p>
     </div>
   );

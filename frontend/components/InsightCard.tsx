@@ -18,17 +18,17 @@ interface InsightCardProps {
 export default function InsightCard({ report, index = 0, onClick }: InsightCardProps) {
   const rec = report.recommendation?.toLowerCase() || "";
   const accent = rec.includes("buy") 
-    ? "bg-[#34C759]" 
+    ? "bg-up" 
     : rec.includes("sell") 
-      ? "bg-[#FF453A]" 
-      : "bg-[#5E5CE6]";
+      ? "bg-down" 
+      : "bg-brand";
 
   return (
     <motion.div
       key={report.id || index}
       variants={staggerItem}
       onClick={onClick}
-      className={`material-1 p-5 rounded-2xl border border-white/5 relative overflow-hidden group ${onClick ? "cursor-pointer hover:border-emerald-500/30 transition-all" : ""}`}
+      className={`material-1 p-5 rounded-2xl border border-foreground/5 relative overflow-hidden group ${onClick ? "cursor-pointer hover:border-brand/30 transition-all" : ""}`}
     >
       <div className={`absolute top-0 left-0 w-1 h-full ${accent} opacity-50 group-hover:opacity-100 transition-opacity`} />
       <p className="text-sm text-muted-foreground font-semibold mb-1">{report.company}</p>
