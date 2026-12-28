@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Outfit, Inter } from "next/font/google";
-import ClientLayout from "@/components/ClientLayout";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -16,8 +15,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Finora — AI-Powered Investment Intelligence",
-  description: "Multi-agent AI platform for investment research, portfolio optimization, and paper trading.",
+  title: { default: "Finora: AI investment research", template: "%s | Finora" },
+  description: "Cited AI research reports, live prices, portfolio analysis and paper trading for US and Indian shares.",
 };
 
 export default function RootLayout({
@@ -29,9 +28,12 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${outfit.variable} ${inter.variable} h-full antialiased dark`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full bg-background text-foreground font-sans tracking-tight selection:bg-white/20 selection:text-white">
-        <ClientLayout>{children}</ClientLayout>
+      <body className="min-h-full bg-background text-foreground font-sans">
+        {/* Runs before first paint, so a saved light theme never flashes dark. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("finora.theme")==='"light"')document.documentElement.classList.remove("dark")}catch{}` }} />
+        {children}
       </body>
     </html>
   );

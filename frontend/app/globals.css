@@ -22,8 +22,10 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
-  --color-accent-blue: var(--accent-blue);
-  --color-ai-accent: var(--ai-accent);
+  --color-brand: var(--brand);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-warn: var(--warn);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -44,42 +46,70 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Light theme. Dark is the default and is set by the class on <html>. */
 :root {
-  --background: #000000;
-  --background-deep: #0A0E12;
-  --foreground: #F5F5F7;
-  --card: #1D1D1F;
-  --card-foreground: #F5F5F7;
-  --popover: #1D1D1F;
-  --popover-foreground: #F5F5F7;
-  --primary: #F5F5F7;
-  --primary-foreground: #000000;
-  --secondary: #2C2C2E;
-  --secondary-foreground: #F5F5F7;
-  --muted: #1D1D1F;
-  --muted-foreground: #A1A1A6;
-  --accent: #2C2C2E;
-  --accent-foreground: #F5F5F7;
-  --accent-blue: #0071E3;
-  --ai-accent: #5E5CE6;
-  --destructive: #ff453a;
-  --border: #2C2C2E;
-  --input: #2C2C2E;
-  --ring: rgba(255, 255, 255, 0.2);
-  --chart-1: #34c759;
-  --chart-2: #007aff;
-  --chart-3: #5856d6;
-  --chart-4: #ff9500;
-  --chart-5: #ff2d55;
-  --radius: 0.75rem;
-  --sidebar: #1D1D1F;
-  --sidebar-foreground: #F5F5F7;
-  --sidebar-primary: #007aff;
-  --sidebar-primary-foreground: #F5F5F7;
-  --sidebar-accent: #2C2C2E;
-  --sidebar-accent-foreground: #F5F5F7;
-  --sidebar-border: #2C2C2E;
-  --sidebar-ring: rgba(255, 255, 255, 0.2);
+  color-scheme: light;
+  --background: #f7f7f4;
+  --background-deep: #efefeb;
+  --foreground: #16191c;
+  --card: #ffffff;
+  --card-foreground: #16191c;
+  --popover: #ffffff;
+  --popover-foreground: #16191c;
+  --primary: #16191c;
+  --primary-foreground: #ffffff;
+  --secondary: #ecece7;
+  --secondary-foreground: #16191c;
+  --muted: #f1f1ed;
+  --muted-foreground: #5b6168;
+  --accent: #ecece7;
+  --accent-foreground: #16191c;
+  --brand: #85600f;
+  --up: #08771a;
+  --down: #c22c2f;
+  --warn: #8a5a00;
+  --destructive: #c22c2f;
+  --border: #e0e0da;
+  --input: #cfcfc8;
+  --ring: #85600f;
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --radius: 0.5rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0c0e10;
+  --background-deep: #08090b;
+  --foreground: #eceeef;
+  --card: #131619;
+  --card-foreground: #eceeef;
+  --popover: #1a1e22;
+  --popover-foreground: #eceeef;
+  --primary: #eceeef;
+  --primary-foreground: #0c0e10;
+  --secondary: #20252a;
+  --secondary-foreground: #eceeef;
+  --muted: #181c1f;
+  --muted-foreground: #9aa2a9;
+  --accent: #20252a;
+  --accent-foreground: #eceeef;
+  --brand: #d8b46a;
+  --up: #3ecb63;
+  --down: #f47577;
+  --warn: #e3ad45;
+  --destructive: #f47577;
+  --border: #23282d;
+  --input: #363d44;
+  --ring: #d8b46a;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
 }
 
 /* ============================================================
@@ -177,11 +207,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--input);
     border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.2);
+    background: var(--muted-foreground);
   }
 }
 
@@ -272,4 +302,28 @@
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+}
+
+/* ============================================================
+   APP
+   ============================================================ */
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+.report { line-height: 1.65; max-width: 70ch; overflow-wrap: anywhere; }
+.report h1 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 0.5rem; }
+.report h2 { font-size: 1.05rem; font-weight: 600; margin: 2rem 0 0.5rem; }
+.report p { margin: 0.75rem 0; }
+.report ul { list-style: disc; padding-left: 1.25rem; }
+.report li { margin: 0.4rem 0; }
+.report a { color: var(--brand); }
+.report em { color: var(--muted-foreground); font-size: 0.85rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
