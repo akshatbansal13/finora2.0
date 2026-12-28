@@ -59,7 +59,7 @@ def _diversify(points: list, count: int, relevance: float = 0.7) -> list:
     return [point for _, point in chosen]
 
 
-def search_documents(question: str, document_ids: list[int], top_k: int = 5) -> list[dict]:
+def search_documents(question: str, document_ids: list[int], top_k: int = 5, min_score: float = MIN_SCORE) -> list[dict]:
     """Meaning and keyword search, merged, reranked and de-duplicated. Best passage first."""
     if not document_ids:
         return []
@@ -72,7 +72,7 @@ def search_documents(question: str, document_ids: list[int], top_k: int = 5) -> 
     if not points:
         return []
     scores = rerank(question, [p.payload["index"] for p in points])
-    ranked = sorted((s, i) for i, s in enumerate(scores) if s >= MIN_SCORE)[::-1]
+    ranked = sorted((s, i) for i, s in enumerate(scores) if s >= min_score)[::-1]
 
     # Several chunks can point at the same table, which only needs to be read once.
     unique, seen = [], set()

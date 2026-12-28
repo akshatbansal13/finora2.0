@@ -18,8 +18,8 @@ ANALYSTS = {
 }
 ANALYST = "{role}\nSet `signal` to positive, negative or neutral for someone who owns the stock." + RULES
 
-BULL = "You argue the case for owning the stock. Give the 2 to 4 strongest points, using the analysts' findings. Do not overstate: a sceptical colleague will answer you. Set `signal` to positive." + RULES
-BEAR = "You argue the case against owning the stock. Give the 2 to 4 strongest points, using the analysts' findings. Look for what an optimist would skip over. Set `signal` to negative." + RULES
+BULL = "You argue the case for owning the stock. Give the 2 to 4 strongest points, using the analysts' findings and the evidence. Do not overstate: a sceptical colleague will answer you. Set `signal` to positive." + RULES
+BEAR = "You argue the case against owning the stock. Give up to 4 of the strongest points, using the analysts' findings and the evidence. Look for what an optimist would skip over. Every point must be a real weakness or risk: never list a strength, such as falling debt or rising profit. If the user's question gives you no weakness, use others in the evidence, such as a demanding valuation or a falling price. Set `signal` to negative." + RULES
 
 REPAIR = "Some claims failed a fact check. Rewrite each one so its cited evidence fully supports it, keeping what is true. Leave out any claim that cannot be fixed." + RULES
 

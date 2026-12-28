@@ -89,7 +89,8 @@ def _execute(run: Run) -> None:
         with SessionLocal() as db:
             passages = []
             try:
-                passages = search_documents(question or FILING_QUERY, documents_for(db, ticker, company))
+                # No score limit: these filings are all about this company, and a broad question scores low against every passage.
+                passages = search_documents(question or FILING_QUERY, documents_for(db, ticker, company), min_score=float("-inf"))
             except Exception as e:
                 print(f"Document search failed: {e!r}")
                 data["missing"].append("uploaded documents")

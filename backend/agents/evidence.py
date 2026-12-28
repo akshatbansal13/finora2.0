@@ -3,6 +3,7 @@
 Every ratio, growth rate and indicator is calculated here, so models only have to read numbers, never work them out.
 """
 import re
+from difflib import SequenceMatcher
 
 import pandas as pd
 
@@ -158,6 +159,15 @@ def unsupported_numbers(text: str, sources: str) -> list[float]:
             for factor in ((1,) if k_scaled or not scaled else (1, 1e3, 1e6, 1e7, 1e9))
         )
     ]
+
+
+def drop_echoes(claims: list[dict]) -> list[dict]:
+    """Leave out points against the stock that only repeat a point for it from the same source."""
+    bull = [c for c in claims if c["by"] == "bull"]
+    return [c for c in claims if c["by"] != "bear" or not any(
+        set(c["sources"]) & set(b["sources"]) and SequenceMatcher(None, c["text"].lower().split(), b["text"].lower().split()).ratio() > 0.75
+        for b in bull
+    )]
 
 
 def check_claims(claims: list[dict], evidence: Evidence) -> list[str | None]:

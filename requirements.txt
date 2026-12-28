@@ -10,7 +10,7 @@ pydantic-settings
 PyMuPDF
 sentence-transformers
 python-multipart
-yfinance
+yfinance>=1.9.0
 langgraph
 PyPortfolioOpt
 pandas

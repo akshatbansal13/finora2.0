@@ -132,9 +132,9 @@ def advocate(side: Literal["bull", "bear"], prompt: str):
         if not findings:
             raise Unavailable(next((w.split("analysed. ")[1] for w in state["warnings"] if "analysed. " in w), "There was not enough data to analyse."))
         listing = "\n".join(f"- ({c['signal']}) {c['text']} [{', '.join(c['sources'])}]" for c in findings)
-        cited = {s: state["evidence"][s] for c in findings for s in c["sources"] if s in state["evidence"]}
+        # All of it, so a question about one strength still leaves the other side something to argue.
         # Filing passages are long, and the analyst has already pulled out what matters.
-        evidence = {k: v if len(v) < 700 else v[:700] + "..." for k, v in cited.items()}
+        evidence = {k: v if len(v) < 700 else v[:700] + "..." for k, v in state["evidence"].items()}
         usage: list = []
         try:
             reply = ask(prompt, f"{_about(state)}\n\nAnalysts' findings:\n{listing}\n\nEvidence:\n{_listing(evidence)}", Claims, usage)
@@ -151,7 +151,7 @@ def verify(state: State) -> dict:
     problems = ev.check_claims(claims, state["evidence"])
     passed = [c for c, problem in zip(claims, problems) if not problem]
     failed = [c | {"problem": problem} for c, problem in zip(claims, problems) if problem]
-    return {"checked": state.get("checked", []) + passed, "failed": failed}
+    return {"checked": ev.drop_echoes(state.get("checked", []) + passed), "failed": failed}
 
 
 def repair(state: State) -> dict:
@@ -209,6 +209,8 @@ def write(state: State) -> dict:
             sources = [s for s in claim["sources"] if s in state["evidence"]]
             order.extend(s for s in sources if s not in order)
             lines.append(f"- {claim['text']} " + "".join(f"[{order.index(s) + 1}]" for s in sources))
+        if not lines and by in ("bull", "bear") and not any(w.startswith(f"The {by} case") for w in state["warnings"]):
+            return f"The evidence gave no clear argument {'for' if by == 'bull' else 'against'} the stock."
         return "\n".join(lines)
 
     name = (state["data"].get("profile") or {}).get("company_name") or state["ticker"]
