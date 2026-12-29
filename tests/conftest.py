@@ -11,6 +11,7 @@ settings.REDIS_URL = settings.QDRANT_URL = settings.OPENROUTER_API_KEY = setting
 import hashlib  # noqa: E402
 
 import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from qdrant_client import QdrantClient  # noqa: E402
@@ -44,7 +45,7 @@ def offline(monkeypatch, tmp_path):
         if ticker not in PRICES:
             raise NotFound(f"No price data found for {ticker}.")
         native, rate, currency = PRICES[ticker]
-        return {"current_price": native * rate, "previous_close": native * rate * 0.99, "day_change_pct": 1.0, "native_price": native,
+        return {"current_price": native * rate, "previous_close": native * rate * 0.99, "day_change_pct": 1.0, "session_date": pd.Timestamp.now("UTC").normalize().isoformat(), "native_price": native,
                 "native_currency": currency, "exchange_rate": rate, "market_state": "OPEN"}
 
     monkeypatch.setattr(MarketDataService, "get_stock_price", price)

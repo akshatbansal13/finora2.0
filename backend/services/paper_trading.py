@@ -1,8 +1,24 @@
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy.orm import Session
 from backend.models import Portfolio, Holding, Transaction
 from backend.schemas import PortfolioCreate, PortfolioResponse, HoldingResponse, TransactionResponse
 from backend.errors import AppError, NotFound
 from backend.services.market_data import clean_ticker, market_data
+
+def day_change(holdings: list[Holding], recent: list[Transaction], prices: dict[str, dict]) -> float:
+    """Gain or loss of the latest trading day. A stock bought that day counts from what was paid, not from the close before."""
+    change = 0.0
+    for ticker, price in prices.items():
+        opened = datetime.fromisoformat(price["session_date"])
+        today = [t for t in recent if t.ticker == ticker and t.transaction_date.replace(tzinfo=timezone.utc) >= opened]
+        signed = [(1 if t.transaction_type == "BUY" else -1, t) for t in today]
+        now = sum(h.quantity for h in holdings if h.ticker == ticker)
+        before = now - sum(sign * t.quantity for sign, t in signed)
+        spent = sum(sign * t.total_amount for sign, t in signed)
+        change += price["current_price"] * now - price["previous_close"] * before - spent
+    return change
+
 
 class PaperTradingService:
     def _portfolio(self, db: Session, portfolio_id: int, lock: bool = False) -> Portfolio:
@@ -170,14 +186,16 @@ class PaperTradingService:
         total_invested = 0.0
         allocation = []
         
-        prices = market_data.get_prices([h.ticker for h in holdings])
-        day_change = 0.0
+        # Long enough to reach the last trading day over any holiday, and to include stocks sold completely since.
+        recent = db.query(Transaction).filter(
+            Transaction.portfolio_id == portfolio_id, Transaction.transaction_date >= datetime.now(timezone.utc) - timedelta(days=14)
+        ).all()
+        prices = market_data.get_prices([h.ticker for h in holdings] + [t.ticker for t in recent])
+        change = day_change(holdings, recent, prices)
 
         for holding in holdings:
             price = prices.get(holding.ticker)
             current_price = price["current_price"] if price else holding.current_price
-            # shortcut: shares bought today count from yesterday's close, use the buy price if intraday accuracy matters
-            day_change += (current_price - price["previous_close"]) * holding.quantity if price else 0
             market_value = current_price * holding.quantity
             total_market_value += market_value
             total_invested += holding.invested_amount
@@ -211,8 +229,8 @@ class PaperTradingService:
             "current_portfolio_value": current_value,
             "total_profit_loss": total_profit_loss,
             "total_return_pct": (total_profit_loss / portfolio.initial_balance) * 100 if portfolio.initial_balance > 0 else 0,
-            "day_change": day_change,
-            "day_change_pct": day_change / (current_value - day_change) * 100 if current_value != day_change else 0,
+            "day_change": change,
+            "day_change_pct": change / (current_value - change) * 100 if current_value != change else 0,
             "number_of_holdings": len(holdings),
             "diversification": allocation
         }

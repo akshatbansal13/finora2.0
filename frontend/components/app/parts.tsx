@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { api, type Performance, type Point, type Portfolio, type Position, type Trade } from "@/lib/api";
-import { day, money, percent, signedMoney, signedPercent, tone } from "@/lib/format";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ChevronDown } from "lucide-react";
+import { api, type Performance, type Portfolio, type Position, type Trade } from "@/lib/api";
+import { day, money, percent, signedMoney, signedPercent, time, tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Rolling } from "./ui";
 
@@ -19,9 +20,9 @@ export function usePortfolios() {
   return { ...state, selected: state.list.find((p) => p.id === picked) ?? state.list[0] ?? null, pick, reload };
 }
 
-export interface Details { id: number; perf: Performance; trades: Trade[]; curve: Point[] }
+export interface Details { id: number; perf: Performance; trades: Trade[] }
 
-/** Value, trades and history of one portfolio. `reload` keeps the old figures on screen until the new ones arrive. */
+/** Value and trades of one portfolio. `reload` keeps the old figures on screen until the new ones arrive. */
 export function useDetails(id: number | undefined) {
   const [details, setDetails] = useState<Details | null>(null);
   const [error, setError] = useState("");
@@ -29,10 +30,10 @@ export function useDetails(id: number | undefined) {
   useEffect(() => {
     if (id === undefined) return;
     let current = true;
-    Promise.all([api.portfolio.performance(id), api.trading.history(id), api.portfolio.history(id)]).then(([perf, trades, curve]) => {
+    Promise.all([api.portfolio.performance(id), api.trading.history(id)]).then(([perf, trades]) => {
       if (!current) return;
       setError(perf.success ? (trades.success ? "" : trades.message) : perf.message);
-      if (perf.success) setDetails({ id, perf: perf.data, trades: trades.success ? trades.data : [], curve: curve.success ? curve.data.map((p) => ({ ...p, date: day(p.date) })) : [] });
+      if (perf.success) setDetails({ id, perf: perf.data, trades: trades.success ? trades.data : [] });
     });
     return () => { current = false; };
   }, [id, version]);
@@ -47,6 +48,45 @@ export function PortfolioSelect({ list, value, onPick }: { list: Portfolio[]; va
   );
 }
 
+/** The portfolio's name as a heading that opens the list of portfolios. The list pushes the page down instead of covering it. */
+export function PortfolioPicker({ list, selected, onPick }: { list: Portfolio[]; selected: Portfolio; onPick: (id: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => { setOpen(false); button.current?.focus(); };
+  return (
+    <div onKeyDown={(e) => { if (open && e.key === "Escape") close(); }}>
+      <h2>
+        <button ref={button} type="button" aria-expanded={open} aria-controls="portfolios" onClick={() => setOpen(!open)} className="group flex min-h-11 max-w-full items-center gap-3 rounded text-left">
+          <span className="sr-only">Portfolio: </span>
+          <span className="as-h2 min-w-0 truncate pb-1 text-3xl font-semibold tracking-tight sm:text-4xl">{selected.name}</span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-raised transition-colors group-hover:bg-brand group-hover:text-brand-ink">
+            <ChevronDown aria-hidden className={cn("size-5 transition-transform duration-300", open && "rotate-180")} />
+          </span>
+        </button>
+      </h2>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div id="portfolios" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
+            <ul className="mt-4 max-w-2xl divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+              {list.map((p) => {
+                const on = p.id === selected.id;
+                return (
+                  <li key={p.id}>
+                    <button type="button" aria-pressed={on} onClick={() => { onPick(p.id); close(); }} className={cn("flex min-h-16 w-full items-center justify-between gap-6 px-5 py-3 text-left transition-colors focus-visible:-outline-offset-4 focus-visible:outline-current", on ? "bg-brand text-brand-ink" : "hover:bg-raised")}>
+                      <span className="min-w-0 truncate text-xl font-semibold tracking-tight">{p.name}</span>
+                      <span className={cn("shrink-0 tabular-nums", !on && "text-muted")}>{money(p.current_balance)} cash</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export function TradeList({ trades }: { trades: Trade[] }) {
   if (!trades.length) return <p className="text-base text-muted">No trades yet.</p>;
   return (
@@ -55,7 +95,7 @@ export function TradeList({ trades }: { trades: Trade[] }) {
         <li key={t.id} className="flex items-baseline justify-between gap-4 py-3 first:pt-0">
           <div className="min-w-0">
             <p className="font-medium">{t.transaction_type === "BUY" ? "Bought" : "Sold"} {t.quantity} {t.ticker}</p>
-            <p className="text-[0.9375rem] text-muted">{day(t.transaction_date)} at {money(t.price)}</p>
+            <p className="text-[0.9375rem] text-muted">{day(t.transaction_date)}, {time(t.transaction_date)}, at {money(t.price)}</p>
           </div>
           <p className="tabular-nums">{money(t.total_amount)}</p>
         </li>
@@ -130,45 +170,6 @@ export function Blocks({ perf }: { perf: Performance }) {
         </motion.div>
       ))}
     </div>
-  );
-}
-
-/** Every holding as a large row, with its gain or loss as a bar to the right or left of a shared zero line. */
-export function Holdings({ positions, picked, onPick }: { positions: Position[]; picked: string; onPick: (ticker: string) => void }) {
-  if (!positions.length) return <p className="text-xl text-muted">Nothing here yet. Type a ticker in the trade form to buy your first stock.</p>;
-  const most = Math.max(...positions.map((p) => Math.abs(p.profit_loss))) || 1;
-  return (
-    <ul className="border-t border-line">
-      {[...positions].sort((a, b) => b.profit_loss - a.profit_loss).map((p, i) => (
-        <li key={p.ticker} className="border-b border-line">
-          <button type="button" aria-label={`Trade ${p.ticker}`} aria-describedby={`holding-${p.ticker}`} aria-pressed={p.ticker === picked} onClick={() => onPick(p.ticker)} className={cn("block w-full px-3 py-6 text-left transition-colors focus-visible:-outline-offset-2", p.ticker === picked ? "bg-surface" : "hover:bg-surface")}>
-            <span id={`holding-${p.ticker}`} className="block">
-              <span className="flex items-start justify-between gap-5">
-                <span className="min-w-0">
-                  <span className="as-h2 block text-4xl font-semibold leading-none tracking-[-0.045em] sm:text-5xl">{p.ticker.split(".")[0]}</span>
-                  <span className="mt-2 block truncate text-muted">{p.company}</span>
-                </span>
-                <span className="shrink-0 text-right tabular-nums">
-                  <span className="block text-2xl font-semibold leading-none tracking-tight sm:text-3xl">{money(p.market_value)}</span>
-                  <span className={cn("mt-2 block font-semibold", tone(p.profit_loss))}>{signedMoney(p.profit_loss)} ({signedPercent(p.return_pct)})</span>
-                </span>
-              </span>
-              <span aria-hidden className="relative mt-5 block h-3">
-                <span className="absolute -inset-y-1 left-1/2 w-px bg-muted" />
-                <motion.span
-                  initial={{ scaleX: 0 }}
-                  animate={{ scaleX: 1 }}
-                  transition={{ duration: 0.8, delay: i * 0.06, ease: [0.22, 1, 0.36, 1] }}
-                  style={{ width: `${(Math.abs(p.profit_loss) / most) * 50}%` }}
-                  className={cn("absolute inset-y-0", p.profit_loss < 0 ? "right-1/2 origin-right bg-down" : "left-1/2 origin-left bg-up")}
-                />
-              </span>
-              <span className="mt-3 block text-[0.9375rem] tabular-nums text-muted">{p.quantity.toLocaleString("en-US")} bought at {money(p.average_buy_price)}, now {money(p.current_price)}</span>
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }
 

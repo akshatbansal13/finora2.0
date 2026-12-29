@@ -113,7 +113,7 @@ export default function ProductFilm() {
           style={{ opacity: end, pointerEvents: endEvents }}
           className="absolute inset-x-6 bottom-[5vh] flex flex-col items-center gap-5 text-center motion-reduce:static motion-reduce:!pointer-events-auto motion-reduce:py-16 motion-reduce:!opacity-100"
         >
-          <Link href="/portfolio" className="group inline-flex items-center gap-3 rounded-full bg-[#f6f1e6] px-8 py-4 text-lg font-medium text-black transition-colors hover:bg-[#d8b46a] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#d8b46a]">
+          <Link href="/dashboard" className="group inline-flex items-center gap-3 rounded-full bg-[#f6f1e6] px-8 py-4 text-lg font-medium text-black transition-colors hover:bg-[#d8b46a] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#d8b46a]">
             Open Finora <ArrowRight aria-hidden className="size-5 transition-transform group-hover:translate-x-1" />
           </Link>
         </motion.div>

@@ -64,9 +64,11 @@ def get_portfolio_performance(portfolio_id: int, db: Session = Depends(get_db)) 
 
 
 @router.get("/{portfolio_id}/history")
-def get_equity_curve(portfolio: Portfolio = Depends(_portfolio), db: Session = Depends(get_db)) -> dict:
-    """Daily value since the first trade."""
-    return ok(analytics.equity_curve(db, portfolio))
+def get_equity_curve(
+    span: Literal["1d", "1w", "1m", "3m", "1y", "all"] = "all", portfolio: Portfolio = Depends(_portfolio), db: Session = Depends(get_db)
+) -> dict:
+    """Value over a stretch of time, never from before the portfolio existed."""
+    return ok(analytics.equity_curve(db, portfolio, span))
 
 
 @router.get("/{portfolio_id}/risk")

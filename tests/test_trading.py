@@ -13,7 +13,7 @@ def test_buy_and_sell_keep_the_books_balanced(client, portfolio):
     assert trade(client, "sell", portfolio, "AAPL", 1).json()["data"]["new_balance"] == 700
     performance = client.get(f"/portfolio/{portfolio}/performance").json()["data"]
     assert performance["current_portfolio_value"] == 1000
-    assert performance["day_change"] == pytest.approx(3)  # three shares up from 99 to 100, not the total return
+    assert performance["day_change"] == pytest.approx(0)  # bought today at today's price, so the rise from 99 was not theirs
     trade(client, "sell", portfolio, "AAPL", 3)
     assert client.get(f"/portfolio/{portfolio}/holdings").json()["data"] == []
 

@@ -89,7 +89,7 @@ class MarketDataService:
             "exchange": info.get("exchange"),
         }
 
-    @cached("price:v5", 60)
+    @cached("price:v6", 60)
     def get_stock_price(self, ticker: str) -> Dict[str, Any]:
         """Latest price in US dollars, with the native price alongside."""
         t = yf.Ticker(ticker)
@@ -112,6 +112,7 @@ class MarketDataService:
             "current_price": close * rate,
             "open": float(latest["Open"]) * rate,
             "previous_close": previous * rate,
+            "session_date": history.index[-1].isoformat(),  # midnight, exchange time, of the day the latest price is from
             "day_high": float(latest["High"]) * rate,
             "day_low": float(latest["Low"]) * rate,
             "day_change_pct": (close / previous - 1) * 100 if previous else 0.0,

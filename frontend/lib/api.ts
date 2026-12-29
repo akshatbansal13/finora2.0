@@ -126,6 +126,8 @@ export interface Optimization {
   recommendations: { ticker: string; current_weight: number; optimized_weight: number; recommendation: string }[];
 }
 
+export type Span = "1d" | "1w" | "1m" | "3m" | "1y" | "all";
+
 export interface Point {
   date: string;
   value: number;
@@ -156,8 +158,8 @@ export const api = {
     list: () => fetchApi<Portfolio[]>("/portfolio/"),
     delete: (id: number) => fetchApi(`/portfolio/${id}`, { method: "DELETE" }),
     performance: (id: number) => fetchApi<Performance>(`/portfolio/${id}/performance`),
-    /** Daily value since the first trade. */
-    history: (id: number) => fetchApi<Point[]>(`/portfolio/${id}/history`),
+    /** Value over time. A date without a time is the close of that day. */
+    history: (id: number, span: Span) => fetchApi<Point[]>(`/portfolio/${id}/history?span=${span}`),
     optimize: (id: number, strategy = "max_sharpe") => fetchApi<Optimization>(`/portfolio/${id}/optimize?strategy=${strategy}`),
   },
 

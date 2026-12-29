@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 
 const PAGES = [
   ["/dashboard", "Overview"],
-  ["/portfolio", "Portfolios"],
   ["/trading", "Trade"],
   ["/optimization", "Rebalance"],
   ["/reports", "Research"],

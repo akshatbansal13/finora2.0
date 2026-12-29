@@ -42,7 +42,7 @@ export default function OptimizationPage() {
     return (
       <>
         <PageHead title="Rebalance" />
-        {listError ? <Problem>{listError}</Problem> : <Link href="/portfolio" className="btn">Create a portfolio first</Link>}
+        {listError ? <Problem>{listError}</Problem> : <Link href="/dashboard" className="btn">Create a portfolio first</Link>}
       </>
     );
   }

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -72,6 +72,10 @@ class TransactionResponse(TransactionBase):
     portfolio_id: int
     total_amount: float
     transaction_date: datetime
+
+    @field_validator('transaction_date')
+    def stored_in_utc(cls, v):
+        return v if v.tzinfo else v.replace(tzinfo=timezone.utc)  # without this a browser reads it as local time
     
     model_config = ConfigDict(from_attributes=True)
 

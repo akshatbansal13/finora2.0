@@ -14,11 +14,11 @@ TRADING_DAYS = 252
 BENCHMARK = "SPY"
 
 
-def price_frame(tickers: list[str], period: str) -> pd.DataFrame:
-    """Daily closing prices in dollars, one column per ticker. Tickers without data are left out."""
+def _prices(tickers: list[str], period: str, interval: str) -> pd.DataFrame:
+    """Prices in dollars by UTC time, one column per ticker. Tickers without data are left out."""
     def fetch(ticker):
         try:
-            rows = market_data.get_historical_data(ticker, period, "1d")
+            rows = market_data.get_historical_data(ticker, period, interval)
             return ticker, pd.Series({r["date"]: r["close"] for r in rows}, dtype=float)
         except AppError:
             return ticker, None
@@ -29,8 +29,15 @@ def price_frame(tickers: list[str], period: str) -> pd.DataFrame:
         raise AppError("No price history is available for these holdings.")
     # Exchanges close on different days, so carry the last price over the gaps.
     frame = pd.DataFrame(series)
-    frame.index = pd.to_datetime(frame.index)
-    return frame.sort_index().ffill().dropna()
+    frame.index = pd.to_datetime(frame.index, utc=True)
+    return frame.sort_index().ffill()
+
+
+def price_frame(tickers: list[str], period: str) -> pd.DataFrame:
+    """Daily closing prices, from the first day every ticker has one."""
+    frame = _prices(tickers, period, "1d").dropna()
+    frame.index = frame.index.tz_localize(None)
+    return frame
 
 
 def risk_metrics(values: pd.Series, benchmark: pd.Series | None = None) -> dict:
@@ -76,28 +83,50 @@ def technicals(history: list[dict]) -> dict:
     return {k: float(v) for k, v in result.items() if v is not None and np.isfinite(v)}
 
 
-def equity_curve(db: Session, portfolio) -> list[dict]:
-    """Daily portfolio value, rebuilt by replaying its trades over real closing prices."""
+RANGES = {"1d": 1, "1w": 7, "1m": 30, "3m": 91, "1y": 365, "all": None}  # days
+# The finest prices Yahoo offers for each length of time, so a new portfolio still has a detailed line.
+DETAIL = ((1, "5d", "5m"), (7, "5d", "15m"), (30, "1mo", "1h"), (91, "3mo", "1d"), (365, "1y", "1d"), (1825, "5y", "1d"), (float("inf"), "max", "1d"))
+
+
+def _utc(moment) -> pd.Timestamp:
+    stamp = pd.Timestamp(moment)
+    return stamp.tz_convert("UTC") if stamp.tzinfo else stamp.tz_localize("UTC")
+
+
+def equity_curve(db: Session, portfolio, span: str = "all") -> list[dict]:
+    """Portfolio value over time, rebuilt by replaying its trades over real prices. Intraday for up to a month, then daily."""
     trades = db.query(Transaction).filter(Transaction.portfolio_id == portfolio.id).order_by(Transaction.transaction_date).all()
+    now = pd.Timestamp.now("UTC")
+    opened = min([_utc(portfolio.created_at), *(_utc(t.transaction_date) for t in trades[:1])])
+    length = RANGES[span]
+    days = min(length or float("inf"), (now - opened) / pd.Timedelta(days=1))
+    _, period, interval = next(d for d in DETAIL if days <= d[0])
+    daily = interval == "1d"
+    label = lambda stamp: stamp.strftime("%Y-%m-%d") if daily else stamp.isoformat()
     if not trades:
-        return []
-    age = (pd.Timestamp.now() - pd.Timestamp(trades[0].transaction_date)).days
-    period = next((p for days, p in ((25, "1mo"), (85, "3mo"), (360, "1y"), (1800, "5y")) if age < days), "max")
-    prices = price_frame([t.ticker for t in trades], period)
-    start = pd.Timestamp(trades[0].transaction_date).normalize()
+        return [{"date": label(opened), "value": portfolio.initial_balance}]
+
+    prices = _prices([t.ticker for t in trades], period, interval).bfill()  # exchanges open at different hours, so some start later
+    if daily:
+        prices.index += pd.Timedelta(days=1, seconds=-1)  # a daily price is the close, so it comes after that day's trades
+    start = max(opened, min(now, prices.index[-1]) - pd.Timedelta(days=length)) if length else opened
 
     cash = portfolio.initial_balance
     shares: dict[str, float] = {}
+    paid: dict[str, float] = {}
     pending = list(trades)
-    curve = [{"date": (start - pd.Timedelta(days=1)).strftime("%Y-%m-%d"), "value": cash}]
-    for day, row in prices[prices.index >= start].iterrows():
-        while pending and pd.Timestamp(pending[0].transaction_date).normalize() <= day:
+    curve = [{"date": label(opened), "value": cash}] if start == opened else []
+    for stamp, row in prices.iterrows():
+        while pending and _utc(pending[0].transaction_date) <= stamp:
             trade = pending.pop(0)
             sign = 1 if trade.transaction_type == "BUY" else -1
             cash -= sign * trade.total_amount
             shares[trade.ticker] = shares.get(trade.ticker, 0) + sign * trade.quantity
-        value = cash + sum(quantity * row.get(ticker, 0) for ticker, quantity in shares.items())
-        curve.append({"date": day.strftime("%Y-%m-%d"), "value": float(value)})
+            paid[trade.ticker] = trade.price
+        if stamp >= start:
+            # A stock with no market price at that moment is worth what was last paid for it.
+            worth = sum(q * (row[t] if t in row and pd.notna(row[t]) else paid[t]) for t, q in shares.items())
+            curve.append({"date": label(stamp), "value": float(cash + worth)})
     return curve
 
 

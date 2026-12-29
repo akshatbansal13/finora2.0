@@ -3,23 +3,38 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { AnimatePresence, motion } from "framer-motion";
 import { api, type ReportSummary } from "@/lib/api";
 import { day, money, signedMoney, signedPercent, tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { BigValue, Blocks, PortfolioSelect, TradeList, useDetails, usePortfolios } from "@/components/app/parts";
+import { BigValue, Blocks, PortfolioPicker, TradeList, useDetails, usePortfolios } from "@/components/app/parts";
+import CreateForm from "@/components/app/CreateForm";
 import { PageHead, Problem, Reveal, Skeleton } from "@/components/app/ui";
 import { Ribbons } from "@/components/landing/Poster";
 
-const ValueChart = dynamic(() => import("@/components/app/ValueChart"), { ssr: false, loading: () => <Skeleton className="h-80" /> });
+const PortfolioChart = dynamic(() => import("@/components/app/PortfolioChart"), { ssr: false, loading: () => <Skeleton className="h-96 sm:h-[30rem]" /> });
 
 export default function OverviewPage() {
-  const { list, loading, error, selected, pick } = usePortfolios();
+  const { list, loading, error, selected, pick, reload } = usePortfolios();
   const { details, error: detailError } = useDetails(selected?.id);
+  const [creating, setCreating] = useState(false);
+  const [problem, setProblem] = useState("");
   const [reports, setReports] = useState<ReportSummary[] | null>(null);
 
   useEffect(() => { void api.analysis.recentReports().then((res) => setReports(res.success ? res.data : [])); }, []);
 
+  async function remove() {
+    if (!selected || !confirm(`Delete ${selected.name}? Its holdings and trades are deleted too. This cannot be undone.`)) return;
+    const res = await api.portfolio.delete(selected.id);
+    setProblem(res.success ? "" : res.message);
+    await reload();
+  }
+
+  const form = <CreateForm onCreated={async (id) => { await reload(); pick(id); setCreating(false); }} />;
+  const cancel = <button type="button" onClick={() => setCreating(false)} className="btn-quiet">Cancel</button>;
+
   if (!loading && !selected) {
+    if (creating) return <><PageHead title="Overview">{cancel}</PageHead>{form}</>;
     if (error) return <><PageHead title="Overview" /><Problem>{error}</Problem></>;
     return (
       <div className="relative flex min-h-[calc(100svh-10rem)] flex-col justify-between gap-16">
@@ -34,7 +49,7 @@ export default function OverviewPage() {
         </div>
         <div className="relative">
           <p className="max-w-[22em] text-2xl leading-[1.25] tracking-[-0.02em]">Choose an amount and buy real stocks at real prices. Your value, holdings and trades will show here.</p>
-          <Link href="/portfolio" className="mt-6 inline-flex h-14 items-center bg-foreground px-7 text-2xl tracking-[-0.02em] text-background transition-colors duration-300 hover:bg-brand hover:text-brand-ink">Create a portfolio</Link>
+          <button type="button" onClick={() => setCreating(true)} className="mt-6 inline-flex h-14 items-center bg-foreground px-7 text-2xl tracking-[-0.02em] text-background transition-colors duration-300 hover:bg-brand hover:text-brand-ink">Create a portfolio</button>
         </div>
       </div>
     );
@@ -43,26 +58,34 @@ export default function OverviewPage() {
   const perf = details?.perf;
   return (
     <>
-      <PageHead title="Overview">{list.length > 1 && <PortfolioSelect list={list} value={selected?.id} onPick={pick} />}</PageHead>
-      <Problem>{detailError}</Problem>
+      <PageHead title="Overview">
+        {creating ? cancel : <button type="button" onClick={() => setCreating(true)} className="btn">New portfolio</button>}
+      </PageHead>
+      <AnimatePresence initial={false}>
+        {creating && <motion.div key="create" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">{form}</motion.div>}
+      </AnimatePresence>
+      <Problem>{problem || detailError}</Problem>
 
+      {selected && <PortfolioPicker list={list} selected={selected} onPick={pick} />}
       <section aria-label="Value">
         {perf ? (
           <>
-            <p className="mb-2 text-xl text-muted">{selected?.name}</p>
+            {selected?.description && <p className="mt-2 text-lg text-muted">{selected.description}</p>}
+            <p className="mb-2 mt-6 text-lg text-muted">Current portfolio value</p>
             <BigValue value={perf.current_portfolio_value} />
-            <dl className="mt-8 grid gap-x-10 gap-y-5 sm:grid-cols-3">
+            <dl className="mt-8 grid gap-x-10 gap-y-6 sm:grid-cols-2 xl:grid-cols-4">
+              <Stat name="Net gain" note={signedPercent(perf.total_return_pct)} className={tone(perf.total_profit_loss)}>{signedMoney(perf.total_profit_loss)}</Stat>
               <Stat name="Today" note={signedPercent(perf.day_change_pct)} className={tone(perf.day_change)}>{signedMoney(perf.day_change)}</Stat>
-              <Stat name="Since you started" note={signedPercent(perf.total_return_pct)} className={tone(perf.total_profit_loss)}>{signedMoney(perf.total_profit_loss)}</Stat>
-              <Stat name="In cash">{money(perf.cash_balance)}</Stat>
+              <Stat name="Cash balance">{money(perf.cash_balance)}</Stat>
+              <Stat name="Initial investment">{money(selected?.initial_balance ?? 0)}</Stat>
             </dl>
           </>
-        ) : <><Skeleton className="h-7 w-40" /><Skeleton className="mt-3 h-28 w-full max-w-3xl" /><Skeleton className="mt-8 h-16 w-full" /></>}
-        <div className="mt-10">{details ? <ValueChart bold data={details.curve} name="Portfolio value" className="h-80 sm:h-[26rem]" /> : <Skeleton className="h-80 sm:h-[26rem]" />}</div>
+        ) : <><Skeleton className="mt-6 h-28 w-full max-w-3xl" /><Skeleton className="mt-8 h-16 w-full" /></>}
+        <div className="mt-12">{selected && perf ? <PortfolioChart key={selected.id} id={selected.id} value={perf.current_portfolio_value} /> : <Skeleton className="h-96 sm:h-[30rem]" />}</div>
       </section>
 
       <Reveal className="mt-20">
-        <h2 className="as-h2 mb-7 text-4xl font-semibold sm:text-5xl">Where your money is</h2>
+        <h2 className="as-h2 mb-7 text-4xl font-semibold sm:text-5xl">Your holdings</h2>
         {perf ? <Blocks perf={perf} /> : <Skeleton className="h-[22rem]" />}
         {!!perf?.diversification.length && <p className="mt-3 text-muted">Lines show each stock’s price over the past month.</p>}
       </Reveal>
@@ -78,6 +101,7 @@ export default function OverviewPage() {
           <Link href="/reports" className="btn-quiet mt-6">Research a stock</Link>
         </Reveal>
       </div>
+      {selected && <button type="button" onClick={remove} className="mt-14 min-h-11 rounded text-base font-medium text-down underline-offset-4 hover:underline">Delete this portfolio</button>}
     </>
   );
 }
