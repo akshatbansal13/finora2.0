@@ -44,7 +44,7 @@ def html_to_pdf(html: str) -> bytes:
         nonlocal y
         words, row = text.split(), ""
         for word in words:
-            if len(row) + len(word) > 110:
+            if len(row) + len(word) > 94:
                 line([row])
                 row = ""
             row = f"{row} {word}".strip()

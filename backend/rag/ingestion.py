@@ -1,4 +1,5 @@
 import re
+import textwrap
 import uuid
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def split_text(text: str) -> list[str]:
     """Pack whole sentences into chunks, repeating the last one so a fact is never cut from its context."""
     sentences = [s for p in re.split(r"\n\s*\n", text) for s in re.split(r"(?<=[.!?])\s+(?=[A-Z(\"“])", " ".join(p.split())) if s]
     # A run with no sentence breaks, such as a list, still has to fit.
-    pieces = [s[i:i + CHUNK_CHARS] for s in sentences for i in range(0, len(s), CHUNK_CHARS)]
+    pieces = [part for s in sentences for part in textwrap.wrap(s, CHUNK_CHARS, break_on_hyphens=False)]
     chunks: list[str] = []
     current: list[str] = []
     for piece in pieces:

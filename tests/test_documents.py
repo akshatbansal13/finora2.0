@@ -1,7 +1,9 @@
 import fitz
 import pytest
 
+from backend.database import SessionLocal
 from backend.rag.ingestion import split_text
+from backend.rag.retrieval import computed_changes, documents_for, search_documents
 from backend.rag.tables import find_tables, period_order, to_number
 from backend.services.sec import html_to_pdf
 
@@ -144,3 +146,57 @@ def test_sec_html_becomes_a_readable_table():
     html = "<div>Consolidated Balance Sheets</div><div>(In millions)</div><table>" + cells("", "2025", "", "2024") + cells("Total assets", "$", "359,241", "$", "364,980") + cells("Net loss", "(12", ")", "(9", ")") + "</table>"
     table, = find_tables(fitz.open(stream=html_to_pdf(html))[0])
     assert table.rows == [("Total assets", ["$359,241", "$364,980"]), ("Net loss", ["(12)", "(9)"])]
+
+
+def test_a_filing_is_found_by_its_ticker_or_exact_name(client):
+    ids = [upload(client, filing(), company=company, **extra).json()["data"]["id"] for company, extra in (
+        ("nvdia", {"ticker": "NVDA"}), ("Infosys Limited", {"ticker": "INFY.NS"}), ("nvdia", {}))]
+    with SessionLocal() as db:
+        found = lambda ticker, name: [i for i in documents_for(db, ticker, name) if i in ids]
+        assert found("NVDA", "NVIDIA Corporation") == ids[:1]  # a misspelt name without a ticker is not guessed at
+        assert found("INFY", "Infosys Limited") == ids[1:2]  # another listing of the same company
+        assert found("AAPL", "Apple Inc.") == []
+    for i in ids:
+        client.delete(f"/documents/{i}")
+
+
+def test_a_second_table_is_not_read_under_the_first_ones_years():
+    header = [(90, [(50, "NET SALES")]), (100, [(300, "2025"), (380, "2024")])]
+    table, = find_tables(page_of(*header, (112, [(50, "Total net sales"), (300, "416,161"), (380, "391,035")]),
+        (130, [(50, "Segment results for 2025")]), (142, [(300, "Americas"), (380, "Europe")]), (154, [(50, "Segment net sales"), (300, "178,353"), (380, "111,032")])))
+    assert table.rows == [("Total net sales", ["416,161", "391,035"])]
+    table, = find_tables(page_of(*header, (110, [(300, "(Audited}"), (380, "(Audited}")]), (122, [(50, "Total net sales"), (300, "416,161"), (380, "391,035")])))
+    assert len(table.rows) == 1  # a misread note under the header does not end the table
+
+
+def test_long_runs_are_never_cut_inside_a_number():
+    items = [f"Item{i} {400000 + i:,}" for i in range(200)]
+    chunks = split_text(" ".join(items))
+    assert all(any(item.split()[1] in chunk.split() for chunk in chunks) for item in items)
+
+
+def test_sec_text_keeps_every_word():
+    words = [f"word{i}" for i in range(500)]
+    pdf = fitz.open(stream=html_to_pdf(f"<p>{' '.join(words)}</p>"))
+    assert set(words) <= set(" ".join(page.get_text() for page in pdf).split())
+
+
+def test_companies_with_similar_short_names_are_kept_apart(client):
+    document = upload(client, filing(), company="Compass Group PLC", ticker="CPG.L").json()["data"]["id"]
+    with SessionLocal() as db:
+        assert document not in documents_for(db, "COMP", "Compass, Inc.")
+        assert document in documents_for(db, "CMPGY", "Compass Group PLC")
+    client.delete(f"/documents/{document}")
+
+
+def test_a_label_used_twice_in_a_table_gives_no_computed_change(client):
+    pdf = fitz.open(stream=filing()); page = pdf[0]
+    for y, label, a, b in ((235, "Energy", "2,408", "2,730"), (247, "Energy", "1,456", "1,945")):
+        for x, text in ((50, label), (330, a), (460, b)):
+            page.insert_text((x, y), text)
+    document = upload(client, pdf.tobytes()).json()["data"]["id"]
+    with SessionLocal() as db:
+        passages = search_documents(db, "How did energy and services change?", [document])
+        lines = computed_changes(db, "How did energy and services change?", passages)
+    assert any("Services" in line for line in lines) and not any("Energy" in line for line in lines)
+    client.delete(f"/documents/{document}")

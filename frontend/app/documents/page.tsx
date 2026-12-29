@@ -6,6 +6,7 @@ import { FileText } from "lucide-react";
 import { api, type CompanyDocument } from "@/lib/api";
 import { day } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import CompanySearch from "@/components/app/CompanySearch";
 import { Label, PageHead, Problem, Skeleton, Working } from "@/components/app/ui";
 
 const TYPES = ["Annual Report", "Quarterly Report", "10-K", "10-Q", "Earnings Transcript"];
@@ -13,7 +14,7 @@ const TYPES = ["Annual Report", "Quarterly Report", "10-K", "10-Q", "Earnings Tr
 export default function DocumentsPage() {
   const [documents, setDocuments] = useState<CompanyDocument[] | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [company, setCompany] = useState("");
+  const [company, setCompany] = useState<{ ticker: string; name: string } | null>(null);
   const [type, setType] = useState(TYPES[0]);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,16 +36,22 @@ export default function DocumentsPage() {
     if (pdf) setFile(next);
   }
 
+  /* Reports find a filing by its company, so a mistyped one would never be used. */
+  function pick(ticker: string, name?: string) {
+    setCompany(name ? { ticker, name } : null);
+    setError(name ? "" : `${ticker} was not found. Choose the company from the list.`);
+  }
+
   async function upload(e: React.FormEvent) {
     e.preventDefault();
-    if (!file || !company.trim()) return;
+    if (!file || !company) return;
     setBusy(true);
     setError("");
-    const res = await api.documents.upload(file, company.trim(), type);
+    const res = await api.documents.upload(file, company.name, company.ticker, type);
     setBusy(false);
     if (!res.success) return setError(res.message);
     setFile(null);
-    setCompany("");
+    setCompany(null);
     if (input.current) input.current.value = ""; // so the same file can be chosen again
     await load();
   }
@@ -72,11 +79,11 @@ export default function DocumentsPage() {
           <span className="mt-1 text-muted">{file ? "Choose another file" : "Up to 50 MB"}</span>
         </label>
         <div className="flex flex-col gap-4">
-          <Label text="Company"><input required maxLength={255} value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Apple" className="field" /></Label>
+          <CompanySearch ticker={company?.ticker ?? ""} onPick={pick} />
           <Label text="Kind of filing">
             <select value={type} onChange={(e) => setType(e.target.value)} className="field">{TYPES.map((t) => <option key={t}>{t}</option>)}</select>
           </Label>
-          <button disabled={busy || !file || !company.trim()} className="btn mt-auto">{busy ? "Uploading" : "Upload filing"}</button>
+          <button disabled={busy || !file || !company} className="btn mt-auto">{busy ? "Uploading" : company ? `Upload for ${company.name}` : "Upload filing"}</button>
           {busy && <Working label="Reading the document so reports can search it" />}
         </div>
       </form>
@@ -90,7 +97,7 @@ export default function DocumentsPage() {
               <motion.li key={d.id} layout initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.35 }} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 border-b border-line py-4 sm:grid-cols-[1.4fr_1fr_8rem_auto]">
                 <div className="min-w-0">
                   <p className="break-words text-lg font-medium">{d.filename}</p>
-                  <p className="text-muted">{d.company}, {d.report_type}</p>
+                  <p className="text-muted">{d.company}{d.ticker && ` (${d.ticker})`}, {d.report_type}</p>
                 </div>
                 <p className="row-start-2 sm:row-start-auto">{d.processed ? "Ready to search" : "Still being read"}</p>
                 <p className="hidden text-muted sm:block">{day(d.upload_date)}</p>

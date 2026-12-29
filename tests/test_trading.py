@@ -1,5 +1,6 @@
 import pandas as pd
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from backend.services import analytics
 
@@ -67,3 +68,20 @@ def test_risk_metrics():
     assert metrics["max_drawdown_pct"] == pytest.approx(-20)
     assert metrics["total_return_pct"] == pytest.approx(-1)
     assert metrics["beta"] == pytest.approx(1)
+
+
+def test_everything_can_be_sold_despite_float_rounding(client, portfolio):
+    for quantity in (0.7, 0.1):
+        trade(client, "buy", portfolio, "MSFT", quantity)
+    assert trade(client, "sell", portfolio, "MSFT", 0.8).status_code == 200
+    assert client.get(f"/portfolio/{portfolio}/holdings").json()["data"] == []
+    assert trade(client, "buy", portfolio, "INFY.NS", 12.34567).json()["message"].startswith("Bought 12.34567 INFY.NS")
+
+
+def test_a_database_outage_is_named(client, monkeypatch):
+    def down(*_):
+        raise OperationalError("SELECT 1", {}, Exception("gone"))
+    monkeypatch.setattr("backend.routes.trading.paper_trading_service.get_transaction_history", down)
+    response = client.get("/trading/history/1", headers={"Origin": "http://localhost:3000"})
+    assert response.status_code == 503 and "database" in response.json()["message"]
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"

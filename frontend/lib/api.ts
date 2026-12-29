@@ -124,6 +124,7 @@ export interface CompanyDocument {
   id: number;
   filename: string;
   company: string;
+  ticker: string | null;
   report_type: string;
   upload_date: string;
   processed: boolean;
@@ -137,6 +138,8 @@ export interface Metrics {
 
 export interface Optimization {
   strategy: string;
+  /** Stocks too new to judge. They keep their weight and are left out of the metrics. */
+  excluded: string[];
   current_portfolio: { weights: Record<string, number>; metrics: Metrics };
   optimized_portfolio: { weights: Record<string, number>; metrics: Metrics };
   recommendations: { ticker: string; current_weight: number; optimized_weight: number; recommendation: string }[];
@@ -190,10 +193,11 @@ export const api = {
   // ── Documents ─────────────────────────
   documents: {
     list: () => fetchApi<CompanyDocument[]>("/documents/"),
-    upload: (file: File, company: string, reportType: string) => {
+    upload: (file: File, company: string, ticker: string, reportType: string) => {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("company", company);
+      formData.append("ticker", ticker);
       formData.append("report_type", reportType);
       return fetchApi("/documents/upload", { method: "POST", body: formData });
     },

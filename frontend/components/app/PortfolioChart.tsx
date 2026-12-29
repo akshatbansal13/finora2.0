@@ -24,10 +24,11 @@ function Tag({ viewBox, text, color }: { viewBox?: { x: number; y: number; width
 }
 
 /** Portfolio value the way a trading platform draws it: a range to pick, a scale on the right, and a crosshair. */
-export default function PortfolioChart({ id, value }: { id: number; value: number }) {
+export default function PortfolioChart({ id, value }: { id: number; value: number | undefined }) {
   const [span, setSpan] = useState<Span>("1m");
   const [loaded, setLoaded] = useState<{ span: Span; points: Point[]; error: string; now: string } | null>(null);
-  const [opened] = useState(value);
+  const [opened, setOpened] = useState(value);
+  if (opened === undefined && value !== undefined) setOpened(value); // the line animates in at this value, not at every live one
   const [at, setAt] = useState<number | null>(null);
 
   useEffect(() => {
@@ -40,7 +41,7 @@ export default function PortfolioChart({ id, value }: { id: number; value: numbe
 
   // The place in the list is the x value, so nights and weekends leave no gaps.
   // The line ends at the live value, so it always agrees with the figure above it.
-  const points = (loaded?.points.length ? [...loaded.points, { date: loaded.now, value }] : []).map((p, i) => ({ ...p, i }));
+  const points = (loaded?.points.length && value !== undefined ? [...loaded.points, { date: loaded.now, value }] : []).map((p, i) => ({ ...p, i }));
   const first = points[0], last = points[points.length - 1];
   const shown = (at !== null && points[at]) || last;
   const change = shown ? shown.value - first.value : 0;
@@ -77,7 +78,7 @@ export default function PortfolioChart({ id, value }: { id: number; value: numbe
         </div>
       </div>
       <Problem>{loaded?.error}</Problem>
-      {!loaded ? <Skeleton className="h-80 sm:h-[26rem]" /> : points.length > 1 && (
+      {!loaded || value === undefined ? <Skeleton className="h-80 sm:h-[26rem]" /> : points.length > 1 && (
         <div role="group" aria-label="Portfolio value" className={cn("h-80 transition-opacity sm:h-[26rem]", loaded.span !== span && "opacity-40")}>
           <ResponsiveContainer key={loaded.span} width="100%" height="100%">
             <AreaChart data={points} margin={{ top: 12, right: 0, left: 0, bottom: 0 }} onMouseMove={(e) => setAt(e.isTooltipActive ? Number(e.activeTooltipIndex) : null)} onMouseLeave={() => setAt(null)}>

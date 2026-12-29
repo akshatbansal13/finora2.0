@@ -9,6 +9,7 @@ import pandas as pd
 
 from backend.agents.llm import decide
 from backend.services.analytics import risk_metrics, technicals
+from backend.services.market_data import SUBUNITS
 
 Evidence = dict[str, str]  # {"fundamentals.revenue": "Revenue: FY2025 $416.2B, FY2024 ..."}
 
@@ -50,7 +51,7 @@ def fundamentals(data: dict) -> Evidence:
         evidence[f"fundamentals.{key}"] = text
 
     def ratio(top, bottom):
-        return {y: top[y] / bottom[y] for y in top if bottom.get(y)}
+        return {y: top[y] / bottom[y] for y in top if bottom.get(y, 0) > 0}  # a loss over negative equity would look like a gain
 
     percent = lambda v: f"{v:.1%}"
     revenue = series(income, "Total Revenue", "Operating Revenue")
@@ -75,42 +76,43 @@ def fundamentals(data: dict) -> Evidence:
     if stats.get("dividend_yield") is not None:
         evidence["fundamentals.dividend_yield"] = f"Dividend yield: {stats['dividend_yield']:.2f}%"
     if profile.get("market_cap"):
-        evidence["fundamentals.market_cap"] = f"Market value: {money(profile['market_cap'], profile.get('currency'))}"
+        currency = profile.get("currency")  # London prices are in pence, but company values are in pounds
+        evidence["fundamentals.market_cap"] = f"Market value: {money(profile['market_cap'], SUBUNITS.get(currency, currency))}"
     if profile.get("sector"):
         evidence["fundamentals.business"] = f"Sector: {profile['sector']}. Industry: {profile.get('industry')}"
     return evidence
 
 
-def market(data: dict) -> Evidence:
+def technical(data: dict) -> Evidence:
     evidence: Evidence = {}
     price, history, stats = data.get("price") or {}, data.get("history") or [], data.get("statistics") or {}
     currency = price.get("native_currency") or (data.get("profile") or {}).get("currency")
     cash = lambda v: money(v, currency)
     if price:
-        evidence["market.price"] = f"Latest price: {cash(price['native_price'])}, {price['day_change_pct']:+.1f}% on the day"
+        evidence["technical.price"] = f"Latest price: {cash(price['native_price'])}, {price['day_change_pct']:+.1f}% on the day"
     if len(history) >= 20:
         t = technicals(history)
         closes = [r["close"] for r in history]
-        evidence["market.range"] = f"Price range over the past year: low {cash(t['low'])}, high {cash(t['high'])}. The latest close is {1 - t['last_close'] / t['high']:.1%} below the high"
+        evidence["technical.range"] = f"Price range over the past year: low {cash(t['low'])}, high {cash(t['high'])}. The latest close is {1 - t['last_close'] / t['high']:.1%} below the high"
         for days in (50, 200):
             if average := t.get(f"sma_{days}"):
                 side = "above" if t["last_close"] > average else "below"
-                evidence[f"market.average_{days}"] = f"The latest close of {cash(t['last_close'])} is {side} its {days}-day average of {cash(average)}"
+                evidence[f"technical.average_{days}"] = f"The latest close of {cash(t['last_close'])} is {side} its {days}-day average of {cash(average)}"
         for key, label in (("return_1m_pct", "1-month return"), ("return_3m_pct", "3-month return")):
             if key in t:
-                evidence[f"market.{key[:-4]}"] = f"{label}: {t[key]:+.1f}%"
+                evidence[f"technical.{key[:-4]}"] = f"{label}: {t[key]:+.1f}%"
         if "rsi_14" in t:
             state = "overbought, above 70" if t["rsi_14"] > 70 else "oversold, below 30" if t["rsi_14"] < 30 else "neutral, between 30 and 70"
-            evidence["market.rsi"] = f"14-day RSI: {t['rsi_14']:.1f} ({state})"
+            evidence["technical.rsi"] = f"14-day RSI: {t['rsi_14']:.1f} ({state})"
         if "macd" in t:
-            evidence["market.macd"] = f"MACD is {'above' if t['macd'] > t['macd_signal'] else 'below'} its signal line, a {'rising' if t['macd'] > t['macd_signal'] else 'falling'} momentum sign"
+            evidence["technical.macd"] = f"MACD is {'above' if t['macd'] > t['macd_signal'] else 'below'} its signal line, a {'rising' if t['macd'] > t['macd_signal'] else 'falling'} momentum sign"
         if len(closes) > 60:
             risk = risk_metrics(pd.Series(closes))
-            evidence["market.volatility"] = f"Annualised volatility over the past year: {risk['volatility_pct']:.1f}%"
-            evidence["market.drawdown"] = f"Largest fall from a peak over the past year: {abs(risk['max_drawdown_pct']):.1f}%"
-            evidence["market.value_at_risk"] = f"On the worst 5% of days in the past year the stock price fell by {risk['var_95_pct']:.1f}% or more"
+            evidence["technical.volatility"] = f"Annualised volatility over the past year: {risk['volatility_pct']:.1f}%"
+            evidence["technical.drawdown"] = f"Largest fall from a peak over the past year: {abs(risk['max_drawdown_pct']):.1f}%"
+            evidence["technical.value_at_risk"] = f"On the worst 5% of days in the past year the stock price fell by {risk['var_95_pct']:.1f}% or more"
     if stats.get("beta") is not None:
-        evidence["market.beta"] = f"Beta: {stats['beta']:.2f}, where 1.00 moves in line with the market"
+        evidence["technical.beta"] = f"Beta: {stats['beta']:.2f}, where 1.00 moves in line with the market"
     return evidence
 
 
@@ -127,20 +129,23 @@ def news(data: dict) -> Evidence:
 
 def filings(passages: list[dict]) -> tuple[Evidence, dict[str, dict]]:
     """Evidence from uploaded documents, with where each passage came from."""
-    evidence = {f"filings.{i}": p["text"] for i, p in enumerate(passages, 1)}
+    evidence = {f"filings.{i}": f"From {p['filename']}:\n{p['text']}" for i, p in enumerate(passages, 1)}
     origins = {f"filings.{i}": {k: p[k] for k in ("document_id", "filename", "page")} for i, p in enumerate(passages, 1)}
     return evidence, origins
 
 
-def _numbers(text: str) -> list[tuple[float, float, bool]]:
-    """(value, rounding tolerance, has a unit) for each number in a text."""
+def _numbers(text: str) -> list[tuple[float, float, str]]:
+    """(value, rounding tolerance, unit) for each number in a text. The unit is a scale word, "%" for a percentage or a year, or empty."""
     found = []
+    text = re.sub(r"\bFY\s?(?:20)?(\d\d)\b", r"FY 20\1", text)  # FY26, FY2026 and fiscal 2026 are the same year
     for match in NUMBER.finditer(text):
         digits, unit = re.fullmatch(r"([-+]?[\d,.]+)\s?([a-z]*)", match[0].rstrip(",."), re.I).groups()
+        if text[match.end():].lstrip().startswith("%") or re.fullmatch(r"(?:19|20)\d\d", digits):
+            unit = unit or "%"
         digits = digits.replace(",", "").rstrip(".")
         scale = SCALES.get(unit.lower(), 1)
         decimals = len(digits.partition(".")[2])
-        found.append((abs(float(digits)) * scale, 0.51 * 10 ** -decimals * scale, bool(unit)))
+        found.append((abs(float(digits)) * scale, 0.51 * 10 ** -decimals * scale, unit.lower()))
     return found
 
 
@@ -152,11 +157,11 @@ def unsupported_numbers(text: str, sources: str) -> list[float]:
     """Numbers in `text` that do not appear in `sources`, allowing for rounding and for tables stated in thousands or millions."""
     known = _numbers(sources)
     return [
-        value for value, tolerance, scaled in _numbers(text)
+        value for value, tolerance, unit in _numbers(text)
         if not any(
             abs(value - k * factor) <= tolerance
-            for k, _, k_scaled in known
-            for factor in ((1,) if k_scaled or not scaled else (1, 1e3, 1e6, 1e7, 1e9))
+            for k, _, k_unit in known
+            for factor in ((1, 1e3, 1e6, 1e7, 1e9) if unit in SCALES and not k_unit else (1,))
         )
     ]
 
@@ -178,7 +183,12 @@ def check_claims(claims: list[dict], evidence: Evidence) -> list[str | None]:
         if not cited:
             problems.append("cites no real source")
         elif wrong := unsupported_numbers(claim["text"], "\n".join(cited)):
-            problems.append(f"contains numbers missing from its sources: {', '.join(f'{n:g}' for n in wrong)}")
+            problem = f"contains numbers missing from its sources: {', '.join(f'{n:g}' for n in wrong)}"
+            kinds = {s.split(".")[0] for s in claim["sources"]}
+            # Only a hint for the repair: the same number can be about something else, so it is never added as a source here.
+            if held := [k for k, text in evidence.items() if k.split(".")[0] in kinds and not set(wrong) & set(unsupported_numbers(claim["text"], text))]:
+                problem += f". Found in {', '.join(held[:3])}: cite it too, but only if it says this about the same thing"
+            problems.append(problem)
         else:
             problems.append(None)
 

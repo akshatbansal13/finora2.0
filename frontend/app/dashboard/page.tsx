@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { api, type ReportSummary } from "@/lib/api";
 import { day, money, signedMoney, signedPercent, tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { BigValue, Blocks, PortfolioPicker, TradeList, useDetails, usePortfolios } from "@/components/app/parts";
+import { BigValue, Blocks, PortfolioPicker, TradeList, forget, useDetails, usePortfolios } from "@/components/app/parts";
 import CreateForm from "@/components/app/CreateForm";
 import { PageHead, Problem, Reveal, Skeleton } from "@/components/app/ui";
 import { Ribbons } from "@/components/landing/Poster";
@@ -27,6 +27,7 @@ export default function OverviewPage() {
     if (!selected || !confirm(`Delete ${selected.name}? Its holdings and trades are deleted too. This cannot be undone.`)) return;
     const res = await api.portfolio.delete(selected.id);
     setProblem(res.success ? "" : res.message);
+    if (res.success) forget(selected.id);
     await reload();
   }
 
@@ -81,7 +82,7 @@ export default function OverviewPage() {
             </dl>
           </>
         ) : <><Skeleton className="mt-6 h-28 w-full max-w-3xl" /><Skeleton className="mt-8 h-16 w-full" /></>}
-        <div className="mt-12">{selected && perf ? <PortfolioChart key={selected.id} id={selected.id} value={perf.current_portfolio_value} /> : <Skeleton className="h-96 sm:h-[30rem]" />}</div>
+        <div className="mt-12">{selected ? <PortfolioChart key={selected.id} id={selected.id} value={perf?.current_portfolio_value} /> : <Skeleton className="h-96 sm:h-[30rem]" />}</div>
       </section>
 
       <Reveal className="mt-20">

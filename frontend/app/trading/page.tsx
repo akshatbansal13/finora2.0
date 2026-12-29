@@ -18,7 +18,7 @@ export default function TradingPage() {
   const { list, loading, error, selected, pick } = usePortfolios();
   const { details, error: detailError, reload } = useDetails(selected?.id);
   const [ticker, setTicker] = useState("AAPL");
-  const [bars, setBars] = useState<{ ticker: string; points: Point[] } | null>(null);
+  const [bars, setBars] = useState<{ ticker: string; points: Point[]; error: string } | null>(null);
   const quote = useQuote(ticker);
 
   useEffect(() => {
@@ -28,6 +28,7 @@ export default function TradingPage() {
       const res = await api.market.history(ticker, "5d", "30m");
       if (current) setBars({
         ticker,
+        error: res.success ? "" : res.message,
         points: (res.success ? res.data : []).map((bar) => ({
           date: new Date(bar.date).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
           value: bar.close,
@@ -62,7 +63,7 @@ export default function TradingPage() {
               </p>
             </>
           ) : ticker && !quote ? <><Skeleton className="mt-1 h-14 w-60 max-w-full" /><Skeleton className="mt-3 h-6 w-36" /></> : null}
-          <div className="mt-6">{bars?.ticker === ticker ? <ValueChart data={bars.points} name={`${ticker}, last 5 days`} className="h-80" /> : ticker && <Skeleton className="h-80" />}</div>
+          <div className="mt-6">{bars?.ticker === ticker ? bars.error ? <Problem>{bars.error}</Problem> : <ValueChart data={bars.points} name={`${ticker}, last 5 days`} className="h-80" /> : ticker && <Skeleton className="h-80" />}</div>
           <p className="mt-3 text-[0.9375rem] text-muted">Last 5 trading days, in US dollars</p>
         </section>
 

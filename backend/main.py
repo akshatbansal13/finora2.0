@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from .config import settings
 from .database import engine, migrate
@@ -48,6 +49,12 @@ def _failure(status: int, message: str) -> JSONResponse:
 @app.exception_handler(AppError)
 def show_error(_: Request, error: AppError) -> JSONResponse:
     return _failure(error.status, str(error))
+
+
+@app.exception_handler(OperationalError)
+def show_database_down(_: Request, error: OperationalError) -> JSONResponse:
+    print(f"Database error: {type(error.orig).__name__}")
+    return _failure(503, "The database did not respond. Try again shortly.")
 
 
 @app.exception_handler(RequestValidationError)

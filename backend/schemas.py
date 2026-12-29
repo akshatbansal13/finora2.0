@@ -31,14 +31,6 @@ class HoldingBase(BaseModel):
     average_buy_price: float = Field(..., gt=0)
     current_price: float = Field(..., gt=0)
 
-class HoldingCreate(HoldingBase):
-    portfolio_id: int
-
-class HoldingUpdate(BaseModel):
-    quantity: Optional[float] = Field(None, gt=0)
-    current_price: Optional[float] = Field(None, gt=0)
-    average_buy_price: Optional[float] = Field(None, gt=0)
-
 class HoldingResponse(HoldingBase):
     id: int
     portfolio_id: int
@@ -64,9 +56,6 @@ class TransactionBase(BaseModel):
             raise ValueError('Transaction type must be BUY or SELL')
         return v
 
-class TransactionCreate(TransactionBase):
-    portfolio_id: int
-
 class TransactionResponse(TransactionBase):
     id: int
     portfolio_id: int
@@ -76,39 +65,5 @@ class TransactionResponse(TransactionBase):
     @field_validator('transaction_date')
     def stored_in_utc(cls, v):
         return v if v.tzinfo else v.replace(tzinfo=timezone.utc)  # without this a browser reads it as local time
-    
-    model_config = ConfigDict(from_attributes=True)
-
-
-# Uploaded Document Schemas
-class UploadedDocumentBase(BaseModel):
-    filename: str
-    company: str
-    report_type: str
-    file_path: str
-
-class UploadedDocumentCreate(UploadedDocumentBase):
-    pass
-
-class UploadedDocumentResponse(UploadedDocumentBase):
-    id: int
-    upload_date: datetime
-    processed: bool
-    
-    model_config = ConfigDict(from_attributes=True)
-
-
-# Generated Report Schemas
-class GeneratedReportBase(BaseModel):
-    company: str
-    recommendation: str
-    report_content: str
-
-class GeneratedReportCreate(GeneratedReportBase):
-    pass
-
-class GeneratedReportResponse(GeneratedReportBase):
-    id: int
-    generated_at: datetime
     
     model_config = ConfigDict(from_attributes=True)

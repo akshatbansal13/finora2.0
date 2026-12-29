@@ -9,12 +9,20 @@ import { atLivePrices, isNewDay, useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { Rolling } from "./ui";
 
+/* The last answers, so a page opens with figures on it while newer ones load. A full page load starts empty. */
+let lastList: Portfolio[] | null = null;
+const lastDetails = new Map<number, Details>();
+
+/** After a trade or a deletion the last figures are wrong, not just old. */
+export const forget = (id: number) => { lastDetails.delete(id); };
+
 /** The list of portfolios. The first one is picked until the reader picks another. */
 export function usePortfolios() {
-  const [state, setState] = useState<{ list: Portfolio[]; loading: boolean; error: string }>({ list: [], loading: true, error: "" });
+  const [state, setState] = useState<{ list: Portfolio[]; loading: boolean; error: string }>(() => ({ list: lastList ?? [], loading: !lastList, error: "" }));
   const [picked, pick] = useState<number | null>(null);
   const reload = useCallback(async () => {
     const res = await api.portfolio.list();
+    if (res.success) lastList = res.data;
     setState((old) => ({ list: res.success ? res.data : old.list, loading: false, error: res.success ? "" : res.message }));
   }, []);
   useEffect(() => { void (async () => { await reload(); })(); }, [reload]);
@@ -25,7 +33,10 @@ export interface Details { id: number; perf: Performance; trades: Trade[] }
 
 /** Value and trades of one portfolio, kept at live prices. `reload` keeps the old figures on screen until the new ones arrive. */
 export function useDetails(id: number | undefined) {
-  const [details, setDetails] = useState<Details | null>(null);
+  const [loaded, setLoaded] = useState<Details | null>(null);
+  const known = id !== undefined && loaded?.id !== id && lastDetails.get(id);
+  if (known) setLoaded(known);
+  const details = loaded?.id === id ? loaded : null;
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
   const [asked, setAsked] = useState({ id, retries: 0 }); // a new object for every answer, so the next request is always planned
@@ -35,7 +46,10 @@ export function useDetails(id: number | undefined) {
     Promise.all([api.portfolio.performance(id), api.trading.history(id)]).then(([perf, trades]) => {
       if (!current) return;
       setError(perf.success ? (trades.success ? "" : trades.message) : perf.message);
-      if (perf.success) setDetails((old) => ({ id, perf: perf.data, trades: trades.success ? trades.data : old?.id === id ? old.trades : [] }));
+      if (perf.success) {
+        setLoaded((old) => ({ id, perf: perf.data, trades: trades.success ? trades.data : old?.id === id ? old.trades : [] }));
+        if (trades.success) lastDetails.set(id, { id, perf: perf.data, trades: trades.data });
+      }
       const again = !perf.success || !trades.success || perf.data.refreshing;
       setAsked((old) => ({ id, retries: again ? (old.id === id ? old.retries : 0) + 1 : 0 }));
     });
@@ -54,7 +68,11 @@ export function useDetails(id: number | undefined) {
     return () => clearTimeout(now);
   }, [newDay]);
   const live = useMemo(() => details && { ...details, perf: atLivePrices(details.perf, ticks) }, [details, ticks]);
-  return { details: live?.id === id ? live : null, error, reload: () => setVersion((v) => v + 1) };
+  const reload = () => {
+    if (id !== undefined) forget(id);
+    setVersion((v) => v + 1);
+  };
+  return { details: live, error, reload };
 }
 
 export function PortfolioSelect({ list, value, onPick }: { list: Portfolio[]; value: number | undefined; onPick: (id: number) => void }) {

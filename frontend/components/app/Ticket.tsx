@@ -19,7 +19,8 @@ export function useQuote(ticker: string): Quote | null {
     let current = true;
     const load = async () => {
       const res = await api.market.price(ticker);
-      if (current) setQuote({ ticker, price: res.success ? res.data : null, error: res.success ? "" : res.message });
+      // One failed refresh keeps the price on screen, with the error under it. The order itself is priced by the server.
+      if (current) setQuote((old) => ({ ticker, price: res.success ? res.data : old?.ticker === ticker ? old.price : null, error: res.success ? "" : res.message }));
     };
     void load();
     const refresh = setInterval(load, 60_000);

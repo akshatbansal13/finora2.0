@@ -46,9 +46,10 @@ REMOVED
   shut down the model the project used.
 
 ADDED (all through one OpenRouter key)
-- DeepSeek V4.1 Flash     : main model
-- Nemotron 3.5 Super VL   : free backup, used if the main model fails
-- Jev 1.16                : quick yes/no and multiple-choice decisions
+- Nemotron 3.5 Super VL   : main model, free
+- DeepSeek V4.1 Flash     : optional paid model, set with LLM_MODEL in .env
+- Jev 1.16                : quick yes/no and multiple-choice decisions,
+                            skipped when the account has no credit
 
 ALSO NEW
 - If a model has no credit, the backup takes over automatically.
@@ -243,9 +244,9 @@ REMOVED
 9. TESTS AND MEASUREMENTS
 ======================================================================
 
-- 40 automated tests in tests/
+- 88 automated tests in tests/
 - GitHub checks in .github/workflows/ci.yml. They start working after a push.
-- Original measurements in baseline_evals.md and baseline_evals.json
+- Original measurements in docs/baseline_evals.md
 - Measuring scripts in evals/
 
 
@@ -253,27 +254,4 @@ REMOVED
 10. NOT DONE OR NOT TESTED YET
 ======================================================================
 
-NEEDS YOU
-- Add OpenRouter credit and raise the key's $0 limit. DeepSeek and Jev have
-  never run. Until Jev runs, reports check numbers and sources but not
-  whether a source really supports the claim.
-- Check that Neon and Qdrant are active. Neither could be reached, so all
-  testing used temporary local storage.
-- Create a new Redis if you want one. The old address no longer exists.
-
-STILL TO DO
-- Re-index documents uploaded under the old version:
-    python -m backend.rag.reindex
-- Test with real annual reports and the live SEC website.
-- Bring backend startup under 10 s.
-- Full code and security review.
-- Update the README.
-- Final Before vs After comparison.
-
-KNOWN LIMITS
-- There is no login. Do not put this online yet: anyone with the link could
-  see and change every portfolio.
-- Scanned PDFs are refused, because there is no text recognition (OCR).
-- Past prices of foreign shares use today's exchange rate.
-- Live report runs are kept in memory, so use one server process.
-- The free Nemotron model may log what is sent to it.
+See future_work.md and audit.md in this folder.

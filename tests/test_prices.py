@@ -2,7 +2,9 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
+import pandas as pd
 import pytest
+from yfinance.exceptions import YFPricesMissingError
 
 from backend.errors import Unavailable
 from backend.services import cache, live, market_data
@@ -79,3 +81,37 @@ def test_an_old_price_of_a_sold_stock_also_makes_the_page_ask_again(client, port
     monkeypatch.setattr(MarketDataService, "get_prices", lambda self, tickers, wait=True: {t: {**fresh(self, t), **known(100, 300)} for t in tickers})
     performance = client.get(f"/portfolio/{portfolio}/performance").json()["data"]
     assert performance["diversification"] == [] and performance["refreshing"] is True
+
+
+def test_a_stuck_request_is_retried_and_never_looks_like_a_missing_stock(client, monkeypatch):
+    bars = pd.DataFrame({"Open": 1.0, "High": 1.0, "Low": 1.0, "Close": 1.0, "Volume": 1}, index=pd.to_datetime(["2026-01-02"]))
+
+    def ask(ticker, *answers):
+        left = list(answers)
+
+        class Ticker:
+            history_metadata = {"currency": "USD"}
+
+            def __init__(self, _):
+                pass
+
+            def history(self, **_):
+                answer = left.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+        monkeypatch.setattr(market_data.yf, "Ticker", Ticker)
+        return client.get(f"/market/{ticker}/history").status_code
+
+    missing = YFPricesMissingError("X", "")
+    assert ask("STUCK1", TimeoutError(), bars) == 200
+    assert ask("STUCK2", TimeoutError(), TimeoutError()) == 503  # the page tries a 503 again, but not a 404
+    assert ask("STUCK3", missing, bars) == 200
+    assert ask("STUCK4", missing, missing) == 404
+
+
+def test_pages_open_the_oldest_portfolio(client):
+    made = [client.post("/portfolio/", json={"name": name, "initial_balance": 1000}).json()["data"]["id"] for name in ("Old", "New")]
+    listed = [p["id"] for p in client.get("/portfolio/").json()["data"]]
+    assert listed == sorted(listed) and set(made) <= set(listed)

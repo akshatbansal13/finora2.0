@@ -27,13 +27,13 @@ def _at(data: dict) -> str:
 @router.post("/buy")
 def execute_buy(trade: TradeRequest, db: Session = Depends(get_db)) -> dict:
     data = paper_trading_service.buy_stock(db, trade.portfolio_id, trade.ticker, trade.quantity)
-    return ok(data, f"Bought {trade.quantity:g} {trade.ticker.upper()} {_at(data)}.")
+    return ok(data, f"Bought {trade.quantity:,.10g} {trade.ticker.upper()} {_at(data)}.")
 
 
 @router.post("/sell")
 def execute_sell(trade: TradeRequest, db: Session = Depends(get_db)) -> dict:
     data = paper_trading_service.sell_stock(db, trade.portfolio_id, trade.ticker, trade.quantity)
-    return ok(data, f"Sold {trade.quantity:g} {trade.ticker.upper()} {_at(data)}.")
+    return ok(data, f"Sold {trade.quantity:,.10g} {trade.ticker.upper()} {_at(data)}.")
 
 
 @router.get("/history/{portfolio_id}")

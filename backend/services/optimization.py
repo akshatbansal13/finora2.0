@@ -4,11 +4,14 @@ from pypfopt import expected_returns, risk_models
 from pypfopt.efficient_frontier import EfficientFrontier
 from backend.models import Portfolio, Holding
 from backend.errors import AppError, NotFound
-from backend.services.analytics import price_frame
+from backend.services.analytics import _prices, price_frame
+from backend.services.market_data import market_data
+
+MIN_DAYS = 120  # about six months. The newest stock sets how much history all of them are compared on
 
 class PortfolioOptimizationService:
     def get_portfolio_data(self, db: Session, portfolio_id: int) -> tuple:
-        """Retrieves holdings and historical price dataframe for the portfolio."""
+        """The portfolio, its weights, and a year of prices for every holding that is not too new to judge."""
         portfolio = db.query(Portfolio).filter(Portfolio.id == portfolio_id).first()
         if not portfolio:
             raise NotFound("Portfolio not found.")
@@ -19,15 +22,19 @@ class PortfolioOptimizationService:
             
         tickers = [h.ticker for h in holdings]
         current_weights = {}
-        total_value = sum([h.market_value for h in holdings])
-        for h in holdings:
-            current_weights[h.ticker] = h.market_value / total_value if total_value > 0 else 0
+        latest = market_data.get_prices(tickers, wait=False)  # market_value is only as fresh as the last trade
+        values = {h.ticker: h.quantity * latest[h.ticker]["current_price"] if h.ticker in latest else h.market_value for h in holdings}
+        total_value = sum(values.values())
+        for ticker, value in values.items():
+            current_weights[ticker] = value / total_value if total_value > 0 else 0
 
-        prices_df = price_frame(tickers, "1y")
-        missing = set(tickers) - set(prices_df.columns)
-        if missing or len(prices_df) < 60:
-            raise AppError(f"Not enough price history to optimise{': ' + ', '.join(sorted(missing)) if missing else ''}.")
-        return portfolio, current_weights, prices_df
+        frame = _prices(tickers, "1y", "1d")
+        if missing := set(tickers) - set(frame.columns):  # a failed request, not a new stock
+            raise AppError(f"Not enough price history to optimise: {', '.join(sorted(missing))}.")
+        judged = [t for t in tickers if frame[t].count() >= MIN_DAYS]
+        if len(judged) < 2 or not sum(current_weights[t] for t in judged):
+            raise AppError("Not enough price history to optimise. At least two holdings need about six months of prices.")
+        return portfolio, current_weights, price_frame(judged, "1y")
 
     def calculate_expected_returns(self, prices_df: pd.DataFrame) -> pd.Series:
         """Calculates expected returns using historical mean."""
@@ -109,12 +116,15 @@ class PortfolioOptimizationService:
 
     def compare_current_vs_optimized(self, db: Session, portfolio_id: int, strategy: str = "max_sharpe") -> dict:
         portfolio, current_weights, prices_df = self.get_portfolio_data(db, portfolio_id)
+        # Stocks too new to judge keep their weight. Everything is measured on the others, as if they were the whole portfolio.
+        too_new = {t: w for t, w in current_weights.items() if t not in prices_df}
+        room = sum(w for t, w in current_weights.items() if t not in too_new)
         mu = self.calculate_expected_returns(prices_df)
         S = self.calculate_covariance_matrix(prices_df)
         
         # Current portfolio metrics
         ef_current = EfficientFrontier(mu, S)
-        ef_current.set_weights(current_weights)
+        ef_current.set_weights({t: w / room for t, w in current_weights.items() if t not in too_new})
         current_metrics = self._get_metrics(ef_current)
         
         if strategy == "max_sharpe":
@@ -136,6 +146,7 @@ class PortfolioOptimizationService:
         else:
             raise AppError(f"Invalid strategy: {strategy}")
             
+        opt_weights = {t: w * room for t, w in opt_weights.items()} | too_new
         rebalancing_plan = self.generate_rebalancing_plan(current_weights, opt_weights)
         
         performance = {
@@ -146,6 +157,7 @@ class PortfolioOptimizationService:
         
         return {
             "strategy": strategy,
+            "excluded": sorted(too_new),
             "current_portfolio": {
                 "weights": current_weights,
                 "metrics": current_metrics

@@ -57,12 +57,7 @@ yarn-error.log*
 
 # Data
 backend/data/reports/*
-!backend/data/reports/.gitkeep
-backend/data/market/*
-!backend/data/market/.gitkeep
-backend/data/embeddings/*
-!backend/data/embeddings/.gitkeep
 
 # Local fallbacks
 *.db
-backend/data/qdrant/
+evals/results.jsonl

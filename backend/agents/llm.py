@@ -34,11 +34,11 @@ def _parse(text: str, schema: type[T]) -> T:
 
 
 def ask(system: str, user: str, schema: type[T], usage: list | None = None) -> T:
-    """Get a reply matching `schema`. Tries the main model, then the free one."""
+    """Get a reply matching `schema`. Tries the main model, then the fallback if it is a different one."""
     if not settings.OPENROUTER_API_KEY:
         raise Unavailable("AI features need an OpenRouter key. Add OPENROUTER_API_KEY to .env and restart.")
     reason = "no model answered"
-    for model in (settings.LLM_MODEL, settings.LLM_FALLBACK_MODEL):
+    for model in dict.fromkeys((settings.LLM_MODEL, settings.LLM_FALLBACK_MODEL)):
         if _blocked_until.get(model, 0) > time.monotonic():
             reason = "the OpenRouter account has no credit left"
             continue
@@ -73,6 +73,8 @@ def ask(system: str, user: str, schema: type[T], usage: list | None = None) -> T
                 if status != 429 and status < 500:
                     reason = f"the model refused the request (HTTP {status})"
                     break
+                if "free-models-per-day" in f"{e.response.text} {e}":  # retrying cannot help until the reset
+                    raise Unavailable("Today's free AI requests are used up. They reset at midnight UTC, or add OpenRouter credit.") from e
                 reason = "the models are busy"
                 if attempt < 2:
                     time.sleep(2 * 3 ** attempt)

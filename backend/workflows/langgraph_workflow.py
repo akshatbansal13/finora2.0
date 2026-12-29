@@ -3,6 +3,7 @@
 router -> gather -> four analysts in parallel -> bull and bear in parallel -> verify (repair once) -> decide -> write
 """
 import operator
+import re
 from collections.abc import Iterator
 from datetime import date
 from typing import Annotated, Literal, TypedDict
@@ -15,14 +16,14 @@ from backend.agents.llm import ask, decide
 from backend.errors import AppError, Unavailable
 from backend.prompts import research as prompts
 
-Analyst = Literal["fundamentals", "filings", "news", "market"]
-ANALYSTS: tuple[Analyst, ...] = ("fundamentals", "filings", "news", "market")
-TITLES = {"fundamentals": "Fundamentals and valuation", "filings": "From the company's documents", "news": "News and events", "market": "Price trend and risk"}
+Analyst = Literal["fundamentals", "filings", "news", "technical"]
+ANALYSTS: tuple[Analyst, ...] = ("fundamentals", "filings", "news", "technical")
+TITLES = {"fundamentals": "Fundamentals and valuation", "filings": "From the company's documents", "news": "News and events", "technical": "Price trend and risk"}
 FOCUS_WORDS = {
     "fundamentals": {"revenue", "profit", "margin", "valuation", "debt", "earnings", "growth", "cash", "dividend", "pe"},
     "filings": {"filing", "10-k", "annual", "document", "report", "segment", "risk factors"},
     "news": {"news", "event", "announcement", "headline", "lawsuit"},
-    "market": {"price", "trend", "chart", "technical", "momentum", "volatility", "risk", "drawdown"},
+    "technical": {"price", "trend", "chart", "technical", "momentum", "volatility", "risk", "drawdown"},
 }
 
 
@@ -34,7 +35,8 @@ class Claim(BaseModel):
     @field_validator("sources")
     @classmethod
     def plain_ids(cls, sources):
-        return [s.strip("[] ") for s in sources]  # models often keep the brackets the evidence is listed with
+        # Models also write "[filings.1]", "filings.1, filings.2" or "filings.1 page 125".
+        return list(dict.fromkeys(i for s in sources for i in re.findall(rf"(?:{'|'.join(ANALYSTS)})\.\w+", s) or [s]))
 
 
 class Claims(BaseModel):
@@ -42,10 +44,11 @@ class Claims(BaseModel):
 
 
 class Decision(BaseModel):
-    recommendation: Literal["Strong Buy", "Buy", "Hold", "Sell", "Strong Sell", "Insufficient data"]
+    recommendation: Literal["Strong Buy", "Buy", "Hold", "Sell", "Strong Sell"]
     confidence: int = Field(description="0 to 100")
     summary: str
     watch: list[str]
+    answers_question: bool = Field(True, description="False if the user's question is not answered by the findings")
     position: str = Field(description="Empty unless the user's position is given")
 
 
@@ -88,7 +91,7 @@ def router(state: State) -> dict:
         "relevant": {"type": "noul", "instructions": "Could this question be answered by researching the company as an investment?"},
         "focus": {"type": "choice", "instructions": "Which kind of evidence matters most for this question?", "criteria": {
             "fundamentals": "Financial results, valuation, debt or dividends", "filings": "What the company's own reports say",
-            "news": "Recent news or upcoming events", "market": "Stock price, trend, volatility or risk", "everything": "A general view of the company",
+            "news": "Recent news or upcoming events", "technical": "Stock price, trend, volatility or risk", "everything": "A general view of the company",
         }},
     })
     if answers.get("relevant", {}).get("noul", 1) < 0.15:
@@ -108,8 +111,8 @@ def gather(state: State) -> dict:
     if missing := [m.replace("_", " ") for m in data["missing"]]:
         warnings.append(f"These sources did not respond, so the report does not cover them: {', '.join(missing)}.")
     if not documents:
-        warnings.append("No documents have been uploaded for this company, so its filings were not read.")
-    return {"evidence": ev.fundamentals(data) | documents | ev.news(data) | ev.market(data), "origins": origins, "warnings": warnings}
+        warnings.append("No uploaded document was read for this company. If you uploaded one, check the company shown with it on the Upload doc page.")
+    return {"evidence": ev.fundamentals(data) | documents | ev.news(data) | ev.technical(data), "origins": origins, "warnings": warnings}
 
 
 def analyst(name: Analyst):
@@ -151,6 +154,8 @@ def verify(state: State) -> dict:
     problems = ev.check_claims(claims, state["evidence"])
     passed = [c for c, problem in zip(claims, problems) if not problem]
     failed = [c | {"problem": problem} for c, problem in zip(claims, problems) if problem]
+    for c in failed:  # ascii, since a Windows console cannot print every currency sign
+        print(ascii(f"Fact check failed{' again' if again else ''}: {c['by']} {c['sources']} {c['problem']}: {c['text']}"))
     return {"checked": ev.drop_echoes(state.get("checked", []) + passed), "failed": failed}
 
 
@@ -158,7 +163,7 @@ def repair(state: State) -> dict:
     failed = state["failed"]
     keys = {s for c in failed for s in c["sources"]} | {k for k in state["evidence"] if k.split(".")[0] in {c["by"] for c in failed}}
     listing = "\n".join(f"{i}. {c['text']} (problem: {c['problem']}; cited: {', '.join(c['sources'])})" for i, c in enumerate(failed, 1))
-    evidence = {k: state["evidence"][k] for k in state["evidence"] if k in keys}
+    evidence = {k: text for k, text in state["evidence"].items() if k in keys or any(k in c["problem"] for c in failed)}
 
     class Fix(Claim):
         number: int = Field(description="The number of the claim being rewritten")
@@ -188,10 +193,16 @@ def decision(state: State) -> dict:
 
     # The summary is new writing, so it gets the same number check as everything else.
     known = material + "\n" + "\n".join(state["evidence"].values())
-    sentences = lambda text: " ".join(s for s in ev.split_sentences(text) if not ev.unsupported_numbers(s, known))
+    # A year the user asked about may be repeated. Other figures in a question may be wrong, so they are not trusted.
+    years = {float(y) for y in re.findall(r"\b(?:19|20)\d\d\b", state["question"])}
+    sentences = lambda text: " ".join(s for s in ev.split_sentences(text) if not set(ev.unsupported_numbers(s, known)) - years)
     result["summary"] = sentences(result["summary"]) or "See the findings below."
+    if state["question"] and not result["answers_question"]:  # models tend to leave this out of the summary
+        result["summary"] = f"The sources read for this report do not answer your question. {result['summary']}"
+    if not any(s.startswith(("fundamentals.", "technical.")) for c in checked for s in c["sources"]):
+        result["recommendation"] = "Insufficient data"  # decided here, since models also chose it when only a question went unanswered
     result["position"] = sentences(result["position"]) if state["position"] else ""
-    result["watch"] = result["watch"][:4]
+    result["watch"] = [w for w in map(sentences, result["watch"]) if w][:4]
     # Confidence cannot be high when whole kinds of evidence were unavailable.
     absent = len(ANALYSTS) - len({c["by"] for c in checked} & set(ANALYSTS))
     result["confidence"] = max(0, min(result["confidence"], 100 - 15 * absent))

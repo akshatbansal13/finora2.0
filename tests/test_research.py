@@ -127,6 +127,7 @@ def test_report_without_a_key_says_what_to_do(client, monkeypatch):
 
 
 def test_llm_falls_back_when_credit_runs_out_and_repairs_bad_json(monkeypatch):
+    monkeypatch.setattr(settings, "LLM_MODEL", "paid/model")
     monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "test")
     monkeypatch.setattr(llm, "_blocked_until", {})
     calls = []
@@ -143,3 +144,81 @@ def test_llm_falls_back_when_credit_runs_out_and_repairs_bad_json(monkeypatch):
     assert llm.ask("s", "u", flow.Claims).claims == []
     llm.ask("s", "u", flow.Claims)
     assert calls == [settings.LLM_MODEL] + [settings.LLM_FALLBACK_MODEL] * 3  # the empty account is not tried again
+
+
+def test_a_summary_may_repeat_the_year_asked_about_but_no_other_figure(monkeypatch):
+    summary = "The findings do not cover Data Center revenue in fiscal year 2026. It rose 90%. It reached $2.03 billion."
+    monkeypatch.setattr(flow, "ask", lambda *_: flow.Decision(recommendation="Hold", confidence=50, summary=summary, watch=[], position=""))
+    state = {"ticker": "NVDA", "question": "Did Data Center revenue rise 90% in fiscal year 2026?", "focus": "fundamentals", "position": "", "warnings": [],
+             "evidence": {"fundamentals.revenue": "Revenue: FY2026 $215.94B"}, "checked": [{"by": "fundamentals", "signal": "positive", "text": "Revenue is large.", "sources": ["fundamentals.revenue"]}]}
+    assert flow.decision(state)["decision"]["summary"] == "The findings do not cover Data Center revenue in fiscal year 2026."
+
+
+def test_an_unanswered_question_is_always_admitted(monkeypatch):
+    monkeypatch.setattr(flow, "ask", lambda *_: flow.Decision(recommendation="Hold", confidence=50, summary="Revenue is large.", watch=[], position="", answers_question=False))
+    state = {"ticker": "NVDA", "question": "How fast is gaming growing?", "focus": "fundamentals", "position": "", "warnings": [],
+             "evidence": {}, "checked": [{"by": "fundamentals", "signal": "positive", "text": "Revenue is large.", "sources": ["fundamentals.revenue"]}]}
+    assert flow.decision(state)["decision"]["summary"].startswith("The sources read for this report do not answer your question.")
+    assert flow.decision(state | {"question": ""})["decision"]["summary"] == "Revenue is large."
+
+
+def test_a_number_cited_from_the_wrong_passage_is_repaired_and_keeps_the_answer(monkeypatch):
+    text = "Automotive revenue for fiscal year 2026 was $2,349 million, up 39%."
+    evidence = {"filings.1": "Automotive revenue for fiscal year 2026 was up 39% from a year ago.", "filings.2": "(In millions) | 2026 | 2025 | Automotive | 2,349 | 1,694 |"}
+    first = flow.verify({"claims": [{"by": "bull", "text": text, "sources": ["filings.2"], "signal": "positive"}], "evidence": evidence})
+    assert not first["checked"] and "Found in filings.1" in first["failed"][0]["problem"]  # pointed to, not accepted
+
+    def fix(system, user, schema, usage):
+        assert "[filings.1]" in user  # the repair is shown the passage it is pointed to
+        return schema(claims=[{"number": 1, "text": text, "sources": ["filings.1, [filings.2] page 167"], "signal": "positive"}])
+    monkeypatch.setattr(flow, "ask", fix)
+    state = {"ticker": "NVDA", "question": "", "evidence": evidence, **first}
+    second = flow.verify(state | flow.repair(state))
+    assert not second["failed"] and second["checked"][0]["sources"] == ["filings.1", "filings.2"]
+    assert "Found in" not in ev.check_claims([{"text": "It rose 12%.", "sources": ["filings.1"]}], evidence)[0]
+
+
+def test_insufficient_data_only_when_nothing_covers_results_or_price(monkeypatch):
+    monkeypatch.setattr(flow, "ask", lambda *_: flow.Decision(recommendation="Hold", confidence=50, summary="A summary.", watch=[], position=""))
+    rating = lambda source: flow.decision({"ticker": "NVDA", "question": "", "position": "", "warnings": [], "evidence": {}, "checked": [
+        {"by": "bull", "signal": "positive", "text": "A point.", "sources": [source]}]})["decision"]["recommendation"]
+    assert (rating("technical.trend"), rating("news.1")) == ("Hold", "Insufficient data")
+
+
+def test_the_daily_free_limit_is_explained_and_not_retried(monkeypatch):
+    calls = []
+    limit = {"error": {"message": "Rate limit exceeded: free-models-per-day."}}
+    monkeypatch.setattr(settings, "OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr(llm, "_blocked_until", {})
+    monkeypatch.setattr(llm, "_http", httpx.Client(base_url=llm.API, transport=httpx.MockTransport(lambda r: calls.append(1) or httpx.Response(429, json=limit))))
+    with pytest.raises(Unavailable, match="midnight UTC"):
+        llm.ask("s", "u", flow.Claims)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("claim,source,ok", [
+    ("Revenue reached $478.8 billion in fiscal 2026", "Revenue: FY2026 $478.83B", True),
+    ("Revenue reached $478.8 billion in FY2031", "Revenue: FY2026 $478.83B", False),
+    ("EBITDA was 54,067 crore in Q1 FY2027", "1Q FY27 EBITDA 54,067 (in crore)", True),
+    ("The company holds $25 billion in cash", "Gross margin: FY2026 25.0%", False),
+    ("Debt reached $2 trillion", "Total for 2024 and 2000", False),
+    ("Automotive revenue was $2.35 billion", "(In millions) | Automotive | 2,349 |", True),
+])
+def test_years_and_percentages_are_not_mistaken_for_amounts(claim, source, ok):
+    assert (not ev.unsupported_numbers(claim, source)) is ok
+
+
+def test_negative_equity_and_pence_do_not_mislead():
+    evidence = ev.fundamentals({"profile": {"market_cap": 1.87e11, "currency": "GBp"}, "financials": {"currency": "USD", "cash_flow": {},
+        "income_statement": {"2024-12-31": {"Total Revenue": 66e9, "Net Income": -11.8e9}}, "balance_sheet": {"2024-12-31": {"Total Debt": 54e9, "Stockholders Equity": -3.9e9}}}})
+    assert not {"fundamentals.return_on_equity", "fundamentals.debt_to_equity"} & set(evidence)
+    assert "£187.00B" in evidence["fundamentals.market_cap"] and "-17.9%" in evidence["fundamentals.net_margin"]
+
+
+def test_a_finished_report_is_shown_even_if_it_cannot_be_saved(client, monkeypatch):
+    monkeypatch.setattr(flow, "ask", fake_ask)
+    monkeypatch.setattr(MarketDataService, "get_complete_analysis_data", lambda self, t: DATA)
+    monkeypatch.setattr("backend.services.research.GeneratedReport", lambda **_: 1 / 0)
+    run = client.post("/analysis/runs", json={"ticker": "MSFT"}).json()["data"]["run_id"]
+    last = json.loads(client.get(f"/analysis/runs/{run}").text.splitlines()[-1])
+    assert last["type"] == "done" and last["report"]["id"] is None and "could not be saved" in last["report"]["report"]

@@ -1,9 +1,9 @@
-"""Run the real app on throwaway local storage, whatever .env points at: python evals/after/serve.py [port]"""
+"""Run the real app on throwaway local storage, whatever .env points at: python evals/serve.py [port]"""
 import os, sys, tempfile, time
 from pathlib import Path
 
 began = time.perf_counter()
-root = Path(__file__).parents[2]
+root = Path(__file__).parents[1]
 sys.path.insert(0, str(root))
 run = Path(os.environ.get("FINORA_RUN") or tempfile.mkdtemp())
 run.mkdir(parents=True, exist_ok=True)

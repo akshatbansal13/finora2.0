@@ -8,10 +8,17 @@ from datetime import datetime, timezone
 from functools import wraps
 from typing import Any, Dict, List
 
+import pandas as pd
 import yfinance as yf
+from curl_cffi.requests import Session
+from yfinance.data import YfData
+from yfinance.exceptions import YFRateLimitError, YFTickerMissingError
 
 from backend.errors import AppError, NotFound, Unavailable
 from backend.services import cache
+
+# yfinance imitates Chrome by default. On some networks a third of those connections hang for seconds, and Safari's do not.
+YfData(session=Session(impersonate="safari"))
 
 DAY = 86400
 TICKER = re.compile(r"[A-Z0-9.^=&-]{1,20}")
@@ -52,7 +59,7 @@ def cached(name: str, ttl: int):
                     raise
                 except Exception as e:
                     print(f"{key} failed: {e!r}")
-                    raise Unavailable("The market data provider did not respond. Try again shortly.") from e
+                    raise Unavailable("Yahoo did not respond. Try again shortly.") from e
                 cache.put(key, value, ttl)
             return value
         return wrapper
@@ -67,9 +74,16 @@ _background = ThreadPoolExecutor(max_workers=8, thread_name_prefix="prices")
 
 
 def _history(ticker: yf.Ticker, **options):
-    """Prices from Yahoo. Its connections sometimes hang, and a second try is far quicker than waiting."""
-    history = ticker.history(timeout=4, **options)
-    return ticker.history(timeout=10, **options) if history.empty else history
+    """Prices from Yahoo, tried twice. Empty if it has none, while a request that failed raises."""
+    try:
+        return ticker.history(timeout=2, raise_errors=True, **options)
+    except YFRateLimitError:
+        raise
+    except Exception:  # also a missing ticker, since Yahoo reports its own faults the same way
+        try:
+            return ticker.history(timeout=10, raise_errors=True, **options)
+        except YFTickerMissingError:
+            return pd.DataFrame(columns=["Close"])
 
 
 def is_old(price: Dict[str, Any]) -> bool:

@@ -23,7 +23,8 @@ def documents_for(db: Session, ticker: str, company: str = "") -> list[int]:
     name = plain_name(company)
     return [
         d.id for d in db.query(UploadedDocument).filter(UploadedDocument.processed)
-        if (d.ticker == ticker if d.ticker else name and plain_name(d.company) == name)
+        # By name too, since a company can have several listings. With another ticker the full name must match: Compass Group is not Compass, Inc.
+        if d.ticker == ticker or (name and plain_name(d.company) == name and (not d.ticker or d.company.casefold() == company.casefold()))
     ]
 
 
@@ -101,12 +102,16 @@ def computed_changes(db: Session, question: str, passages: list[dict]) -> list[s
         if passage["kind"] != "table":
             continue
         rows: dict[tuple, dict[str, float]] = {}
+        repeated = set()  # one label can name both a revenue and a cost row
         for fact in db.query(DocumentFact).filter(
             DocumentFact.document_id == passage["document_id"], DocumentFact.page == passage["page"]
         ).order_by(DocumentFact.id):
             if fact.table_title in passage["text"] and asked & set(words(fact.label)):
-                rows.setdefault((fact.table_title, fact.label), {})[fact.period] = fact.value
-        for (_, label), values in rows.items():
+                key = (fact.table_title, fact.label)
+                if fact.period in rows.setdefault(key, {}):
+                    repeated.add(key)
+                rows[key][fact.period] = fact.value
+        for (_, label), values in ((key, values) for key, values in rows.items() if key not in repeated):
             kinds: dict[str, list[tuple[int, str]]] = {}
             for period in values:
                 if order := period_order(period):

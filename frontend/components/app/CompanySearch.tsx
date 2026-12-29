@@ -5,8 +5,8 @@ import { api, type Company } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Label } from "./ui";
 
-/** Finds any listed company by name or ticker. */
-export default function CompanySearch({ ticker, onPick }: { ticker: string; onPick: (ticker: string) => void }) {
+/** Finds any listed company by name or ticker. A ticker the search does not list is picked without a name. */
+export default function CompanySearch({ ticker, onPick }: { ticker: string; onPick: (ticker: string, name?: string) => void }) {
   const [text, setText] = useState<string | null>(null); // null while nothing is being typed
   const [found, setFound] = useState<{ query: string; companies: Company[]; error: string } | null>(null);
   const [active, setActive] = useState(0);
@@ -29,8 +29,8 @@ export default function CompanySearch({ ticker, onPick }: { ticker: string; onPi
     return () => { current = false; clearTimeout(wait); };
   }, [query]);
 
-  function choose(choice: string) {
-    onPick(choice);
+  function choose(choice: string, name?: string) {
+    onPick(choice, name);
     setText(null);
   }
 
@@ -42,7 +42,7 @@ export default function CompanySearch({ ticker, onPick }: { ticker: string; onPi
       setActive((active + (e.key === "ArrowDown" ? 1 : companies.length - 1)) % companies.length);
     } else if (e.key === "Enter" || (e.key === "Tab" && companies.length)) {
       if (e.key === "Enter") e.preventDefault(); // choosing a company must never place the order
-      if (companies.length) choose(companies[active].ticker);
+      if (companies.length) choose(companies[active].ticker, companies[active].name);
       else if (done && !query.includes(" ")) choose(query.toUpperCase()); // a ticker the search does not list
     }
   }
@@ -63,7 +63,7 @@ export default function CompanySearch({ ticker, onPick }: { ticker: string; onPi
             {companies.map((c, i) => (
               <li
                 key={c.ticker} id={`${id}-${i}`} role="option" aria-selected={i === active}
-                onMouseDown={(e) => e.preventDefault()} onClick={() => choose(c.ticker)} onMouseEnter={() => setActive(i)}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => choose(c.ticker, c.name)} onMouseEnter={() => setActive(i)}
                 className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-md px-3 py-2", i === active && "bg-raised")}
               >
                 <span className="min-w-0">{c.name}</span>
@@ -73,7 +73,7 @@ export default function CompanySearch({ ticker, onPick }: { ticker: string; onPi
           </ul>
           {!companies.length && (
             <p role="status" className="px-3 py-2.5 text-[0.9375rem] text-muted">
-              {!done ? "Searching" : done.error || "No match. Try the full company name, or type its exact ticker and press Enter."}
+              {!done ? "Searching" : done.error || "No match. Try the full company name or its exact ticker."}
             </p>
           )}
         </div>

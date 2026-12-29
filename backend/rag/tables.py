@@ -271,8 +271,10 @@ def find_tables(page: fitz.Page, subject: str = "") -> list[Table]:
             if re.fullmatch(r"(?:\([^()]*\)\s*)+", text):  # "(Audited) (Unaudited)" under the header
                 i += 1
                 continue
+            # Two worded cells over the value columns are the header of another table, such as "Americas  Europe".
+            named = [c for c in _cells(lines[i]) if c.middle > middles[0] - 0.4 * (middles[1] - middles[0]) and re.search(r"[A-Za-z]", c.text) and not re.search(r"\d", c.text)]
             # A few lines without values are sub-headings or wrapped labels, not the end of the table.
-            if gap < 4 and len(text.split()) <= 16:
+            if (len(named) < 2 or not table.rows) and gap < 4 and len(text.split()) <= 16:
                 numbered = re.match(r"^\d{1,2}\.?\s+(?=[A-Z])", text)
                 heading_text = text[numbered.end():] if numbered else text
                 if numbered or heading_text.endswith(":") or (heading_text.isupper() and len(heading_text) > 3):

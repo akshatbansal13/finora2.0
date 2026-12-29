@@ -67,6 +67,7 @@ export default function OptimizationPage() {
         {!shown ? <Skeleton className="h-[26rem] sm:h-[30rem]" /> : shown.result ? (
           <>
             <Flow result={shown.result} />
+            {shown.result.excluded.length > 0 && <p className="mt-6 text-lg">{shown.result.excluded.join(", ")} {shown.result.excluded.length > 1 ? "have" : "has"} less than about six months of prices, which is too little to judge. The split keeps {shown.result.excluded.length > 1 ? "them" : "it"} as now, and the goal and figures below cover your other stocks.</p>}
             <dl className="mt-14 grid gap-x-10 gap-y-8 sm:grid-cols-3">
               {MEASURES.map(([name, key, format, better]) => {
                 const now = shown.result!.current_portfolio.metrics[key], next = shown.result!.optimized_portfolio.metrics[key];
@@ -80,7 +81,7 @@ export default function OptimizationPage() {
                 );
               })}
             </dl>
-            <p className="mt-6 text-muted">Based on the past year of prices, which do not predict future returns.</p>
+            <p className="mt-6 text-muted">Based on up to a year of past prices, which do not predict future returns.</p>
             <Reveal className="mt-20">{details ? <Trades result={shown.result} perf={details.perf} /> : detailError ? <Problem>{detailError}</Problem> : <Skeleton className="h-48" />}</Reveal>
           </>
         ) : <><Problem>{shown.error}</Problem><Link href="/trading" className="btn mt-5">Go to Trade</Link></>}

@@ -106,14 +106,18 @@ def _execute(run: Run) -> None:
             "report": report["markdown_report"], "warnings": report["warnings"], "citations": report["citations"], "checks": report["checks"],
         }
         if save:
-            with SessionLocal() as db:
-                record = GeneratedReport(
-                    company=ticker, recommendation=result["recommendation"], confidence=result["confidence"], report_content=result["report"],
-                    details={"company_name": company, **{k: report[k] for k in ("warnings", "citations", "checks", "usage")}},
-                )
-                db.add(record)
-                db.commit()
-                result["id"] = record.id
+            try:
+                with SessionLocal() as db:
+                    record = GeneratedReport(
+                        company=ticker, recommendation=result["recommendation"], confidence=result["confidence"], report_content=result["report"],
+                        details={"company_name": company, **{k: report[k] for k in ("warnings", "citations", "checks", "usage")}},
+                    )
+                    db.add(record)
+                    db.commit()
+                    result["id"] = record.id
+            except Exception as e:  # the report is finished and paid for, so still show it
+                print(f"Saving the report on {ticker} failed: {e!r}")
+                result["report"] += "\n\n**This report could not be saved. Copy it now if you want to keep it.**"
         run.emit({"type": "done", "report": result})
     except AppError as e:
         run.emit({"type": "error", "message": str(e), "status": e.status})
@@ -147,15 +151,14 @@ def answer_question(db, question: str, document_ids: list[int]) -> dict:
     if not passages:
         return {"found": False, "answer": "Nothing in the uploaded documents covers that.", "citations": [], "unverified": []}
     computed = computed_changes(db, question, passages)
-    material = "\n\n".join(f"Passage {i}:\n{p['text']}" for i, p in enumerate(passages, 1))
-    if computed:
-        material += "\n\nComputed:\n" + "\n".join(computed)
-    reply = ask(prompts.ANSWER, f"{material}\n\nQuestion: {question}", Answer)
+    listing = "\n\n".join(f"Passage {i} (from {p['filename']}):\n{p['text']}" for i, p in enumerate(passages, 1))
+    extra = "\n\nComputed:\n" + "\n".join(computed) if computed else ""
+    reply = ask(prompts.ANSWER, f"{listing}{extra}\n\nQuestion: {question}", Answer)
     used = [i for i in dict.fromkeys(reply.passages) if 1 <= i <= len(passages)]
     return {
         "found": reply.found and bool(used),
         "answer": reply.answer,
         "citations": [{"number": i, **{k: passages[i - 1][k] for k in ("document_id", "filename", "company", "page", "text")}} for i in used],
         # Shown as a warning rather than hidden, so the reader knows what to check.
-        "unverified": [f"{n:g}" for n in ev.unsupported_numbers(reply.answer, material + "\n" + question)],
+        "unverified": [f"{n:g}" for n in ev.unsupported_numbers(reply.answer, "\n".join([*(p["text"] for p in passages), extra, question]))],
     }

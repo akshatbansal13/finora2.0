@@ -10,7 +10,7 @@ class Settings(BaseSettings):
 
     # OpenRouter serves every LLM call
     OPENROUTER_API_KEY: str | None = None
-    LLM_MODEL: str = "deepseek/deepseek-v4.1-flash"
+    LLM_MODEL: str = "nvidia/nemotron-3.5-super-vl:free"  # with credit, "deepseek/deepseek-v4.1-flash" is a cheap paid choice
     LLM_FALLBACK_MODEL: str = "nvidia/nemotron-3.5-super-vl:free"
     DECISION_MODEL: str = "typesafe/jev-1.16"
 

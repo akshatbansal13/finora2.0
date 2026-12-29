@@ -19,7 +19,6 @@
   --color-link: var(--link);
   --color-up: var(--up);
   --color-down: var(--down);
-  --color-warn: var(--warn);
 
   --color-deep: var(--deep);
   --color-deep-raised: var(--deep-raised);
@@ -58,7 +57,6 @@
   --link: #050505;
   --up: #07582f;
   --down: #a01722;
-  --warn: #6b4100;
 
   /* The dark bands of the home page, and the buttons on them. */
   --deep: #2b1b14; /* espresso */
@@ -100,7 +98,6 @@
   --link: #ece6dc;
   --up: #4fd08a;
   --down: #ff7d7d;
-  --warn: #f0b545;
 
   --deep: #050505;
   --deep-raised: #2a2723;

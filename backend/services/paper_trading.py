@@ -43,7 +43,7 @@ class PaperTradingService:
         return PortfolioResponse.model_validate(portfolio).model_dump()
 
     def list_portfolios(self, db: Session) -> list:
-        portfolios = db.query(Portfolio).all()
+        portfolios = db.query(Portfolio).order_by(Portfolio.id).all()  # pages open the first one, and Postgres moves a row when it changes
         return [PortfolioResponse.model_validate(p).model_dump() for p in portfolios]
 
     def get_portfolio(self, db: Session, portfolio_id: int) -> dict:
@@ -130,8 +130,10 @@ class PaperTradingService:
         portfolio = self._portfolio(db, portfolio_id, lock=True)
         holding = db.query(Holding).filter(Holding.portfolio_id == portfolio.id, Holding.ticker == ticker).first()
         held = holding.quantity if holding else 0
+        if holding and abs(held - quantity) < 1e-9:  # 0.7 + 0.1 is stored as 0.7999999999999999
+            quantity = held
         if held < quantity:
-            raise AppError(f"You hold {held:g} of {ticker}, so you cannot sell {quantity:g}.")
+            raise AppError(f"You hold {held:,.10g} of {ticker}, so you cannot sell {quantity:,.10g}.")
             
         total_revenue = current_price * quantity
         

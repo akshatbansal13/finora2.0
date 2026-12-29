@@ -1,6 +1,6 @@
 # Finora baseline: 28 December 2026
 
-Commit `01da55c` plus five uncommitted files. Raw numbers are in `baseline_evals.json`; the scripts are in `evals/baseline/`.
+Commit `01da55c` plus five uncommitted files. The raw numbers and scripts were removed later. They are still in git: `git show f48db4a:baseline_evals.json` and `git show f48db4a:evals/baseline/ragset.json`.
 
 ## How it was measured
 
