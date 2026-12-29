@@ -26,6 +26,17 @@ function ribbon(series: number[]) {
   return `M${points[0].join(" ")}${middles.join("")}Q${cx} ${cy.toFixed(1)} ${ex} ${ey.toFixed(1)}`;
 }
 
+/** A year of five stocks as thick lines that draw themselves. Fills the box it is given. */
+export function Ribbons() {
+  return (
+    <svg aria-hidden viewBox="0 0 1440 900" preserveAspectRatio="none" className="size-full" fill="none" strokeWidth="30">
+      {RIBBONS.map((r, i) => (
+        <motion.path key={r.ticker} d={r.d} stroke={r.color} initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 2.2, delay: 0.15 * i, ease: [0.22, 1, 0.36, 1] }} />
+      ))}
+    </svg>
+  );
+}
+
 /** A word that arrives smeared sideways, settles sharp, and smears again while the page is moving fast. */
 function Smear({ children }: { children: string }) {
   const blur = useRef<SVGFEGaussianBlurElement>(null);
@@ -56,11 +67,7 @@ export default function Poster() {
       {/* On phones the ribbons stay behind the heading; on wide screens they fill the poster down to the words. */}
       <div className="relative mt-16 lg:static lg:mt-4">
         <div aria-hidden className="absolute -inset-x-4 -inset-y-10 sm:-inset-x-8 lg:inset-x-0 lg:bottom-56 lg:top-0">
-          <svg viewBox="0 0 1440 900" preserveAspectRatio="none" className="size-full" fill="none" strokeWidth="30">
-            {RIBBONS.map((r, i) => (
-              <motion.path key={r.ticker} d={r.d} stroke={r.color} initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 2.2, delay: 0.15 * i, ease: [0.22, 1, 0.36, 1] }} />
-            ))}
-          </svg>
+          <Ribbons />
         </div>
         <h1 className="relative text-[clamp(3.25rem,14.2vw,13.5rem)] leading-[0.86] lg:text-[clamp(6rem,min(13.4vw,22vh),15rem)]">
           <span className="block">Every claim </span>

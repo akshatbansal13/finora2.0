@@ -126,7 +126,7 @@
 }
 
 /* Heavy, tight headings and thin column lines, as on a poster. */
-.dark h1, .dark .landing :is(h2, .as-h2) { font-weight: 750; letter-spacing: -0.045em; }
+.dark :is(h1, .as-h2), .dark .landing h2 { font-weight: 750; letter-spacing: -0.045em; }
 .dark body, .dark .landing, .column-lines {
   background-image: linear-gradient(90deg, #ece6dc14 1px, transparent 1px);
   background-size: 12.5vw 100%;

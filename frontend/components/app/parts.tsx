@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { motion, type MotionStyle } from "framer-motion";
+import { motion } from "framer-motion";
 import { api, type Performance, type Point, type Portfolio, type Position, type Trade } from "@/lib/api";
 import { day, money, percent, signedMoney, signedPercent, tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Rolling } from "./ui";
 
 /** The list of portfolios. The first one is picked until the reader picks another. */
 export function usePortfolios() {
@@ -63,28 +64,76 @@ export function TradeList({ trades }: { trades: Trade[] }) {
   );
 }
 
-/** Each holding as a part of the money invested. */
-export function Split({ positions }: { positions: Position[] }) {
-  if (!positions.length) return <p className="text-base text-muted">This portfolio holds only cash.</p>;
-  const top = Math.max(...positions.map((p) => p.weight_pct));
+/** The value of a portfolio, as large as the space allows. */
+export function BigValue({ value }: { value: number }) {
   return (
-    <ul className="space-y-4">
-      {positions.map((p, n) => ({ ...p, color: `var(--c${n < 5 ? n + 1 : 5})` })).sort((a, b) => b.weight_pct - a.weight_pct).map((p, i) => (
-        <li key={p.ticker}>
-          <div className="flex items-baseline justify-between gap-4">
-            <span className="min-w-0 truncate font-medium">{p.company}</span>
-            <span className="tabular-nums">{percent(p.weight_pct, 1)}</span>
-          </div>
-          <motion.div
-            initial={{ scaleX: 0 }}
-            animate={{ scaleX: 1 }}
-            transition={{ duration: 0.8, delay: 0.1 + i * 0.07, ease: [0.22, 1, 0.36, 1] }}
-            style={{ width: `${(p.weight_pct / top) * 100}%`, "--share": p.color } as MotionStyle}
-            className="mt-1.5 h-2.5 origin-left rounded-r bg-brand dark:bg-(--share)"
-          />
-        </li>
+    <div className="[container-type:inline-size]">
+      <p className="as-h2 whitespace-nowrap font-semibold leading-[0.95] tracking-[-0.045em]" style={{ fontSize: `min(9.5rem, ${165 / money(value).length}cqw)` }}><Rolling value={value} format={money} /></p>
+    </div>
+  );
+}
+
+const WIDE = 5; // holdings that get a block of their own. The rest share one.
+
+/** The past month of prices for each ticker, as growth since its first day. */
+function useMonth(tickers: string) {
+  const [lines, setLines] = useState<Record<string, number[]>>({});
+  useEffect(() => {
+    let current = true;
+    for (const ticker of tickers.split(",").filter(Boolean)) {
+      void api.market.history(ticker, "1mo").then((res) => {
+        if (current && res.success && res.data.length > 1) setLines((old) => ({ ...old, [ticker]: res.data.map((p) => p.close / res.data[0].close) }));
+      });
+    }
+    return () => { current = false; };
+  }, [tickers]);
+  return lines;
+}
+
+/** Where the money is: one block of colour for each stock, as wide as its part of the portfolio, and one for cash. */
+export function Blocks({ perf, onPick }: { perf: Performance; onPick?: (ticker: string) => void }) {
+  const sorted = [...perf.diversification].sort((a, b) => b.market_value - a.market_value);
+  const shown = sorted.slice(0, WIDE), others = sorted.slice(WIDE);
+  const lines = useMonth(shown.map((p) => p.ticker).join(","));
+  const drawn = shown.flatMap((p) => lines[p.ticker] ?? []);
+  const low = Math.min(...drawn), high = Math.max(...drawn); // one scale, so the lines can be compared
+  const share = (value: number) => (perf.current_portfolio_value > 0 ? (value / perf.current_portfolio_value) * 100 : 0);
+  const block = "relative min-h-16 min-w-0 basis-0 overflow-hidden text-left xl:min-h-0 xl:min-w-32";
+  const top = "absolute inset-y-0 left-4 flex flex-col justify-center whitespace-nowrap font-semibold leading-tight tabular-nums xl:inset-y-4 xl:justify-start xl:text-lg";
+  const bottom = "absolute inset-y-0 right-4 flex flex-col justify-center whitespace-nowrap text-right font-semibold leading-tight tabular-nums xl:inset-y-4 xl:left-4 xl:right-auto xl:justify-end xl:text-left";
+  const grow = (value: number, i: number) => ({ initial: { flexGrow: 0 }, whileInView: { flexGrow: Math.max(share(value), 0.01) }, viewport: { once: true }, transition: { duration: 0.9, delay: i * 0.08, ease: [0.22, 1, 0.36, 1] as const } });
+  const rest = [
+    ...(others.length ? [{ name: `${others.length} more`, value: others.reduce((sum, p) => sum + p.market_value, 0) }] : []),
+    { name: "Cash", value: perf.cash_balance },
+  ];
+
+  return (
+    <div className="flex min-h-[26rem] flex-col gap-0.5 overflow-hidden rounded-2xl xl:h-[22rem] xl:min-h-0 xl:flex-row">
+      {shown.map((p, i) => {
+        const line = lines[p.ticker];
+        const inside = (
+          <>
+            {line && (
+              <motion.svg aria-hidden initial={{ clipPath: "inset(-20px 100% -20px 0)" }} animate={{ clipPath: "inset(-20px 0% -20px 0)" }} transition={{ duration: 1.1, delay: 0.3 + i * 0.08 }} viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-y-3 left-[40%] h-[calc(100%-1.5rem)] w-[24%] overflow-visible xl:inset-x-0 xl:top-[36%] xl:h-[28%] xl:w-full">
+                <path d={line.map((v, n) => `${n ? "L" : "M"}${((n / (line.length - 1)) * 100).toFixed(1)} ${(((high - v) / (high - low || 1)) * 100).toFixed(1)}`).join("")} fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              </motion.svg>
+            )}
+            <span className={top}><span>{p.ticker.split(".")[0]}</span><span>{money(p.market_value)}</span></span>
+            <span className={bottom}><span className="xl:text-3xl xl:tracking-tight">{percent(share(p.market_value), 1)}</span><span>{signedPercent(p.return_pct, 1)} return</span></span>
+          </>
+        );
+        const look = { style: { backgroundColor: `var(--c${i + 1})`, color: i ? "#050505" : "var(--action-ink)" }, className: block, ...grow(p.market_value, i) };
+        return onPick
+          ? <motion.button key={p.ticker} type="button" aria-label={`Trade ${p.ticker}, ${percent(share(p.market_value), 1)} of this portfolio`} onClick={() => onPick(p.ticker)} {...look} className={cn(block, "transition-[filter] hover:brightness-110 focus-visible:-outline-offset-4 focus-visible:outline-current")}>{inside}</motion.button>
+          : <motion.div key={p.ticker} {...look}>{inside}</motion.div>;
+      })}
+      {rest.map((r, i) => (
+        <motion.div key={r.name} className={cn(block, "bg-raised")} {...grow(r.value, shown.length + i)}>
+          <p className={top}><span>{r.name}</span><span>{money(r.value)}</span></p>
+          <p className={bottom}><span className="xl:text-3xl xl:tracking-tight">{percent(share(r.value), 1)}</span></p>
+        </motion.div>
       ))}
-    </ul>
+    </div>
   );
 }
 

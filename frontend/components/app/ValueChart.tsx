@@ -7,7 +7,7 @@ import type { Point } from "@/lib/api";
 const tick = { fontSize: 13, fill: "var(--muted)" };
 
 /** A value over time. Move along it, or focus it and use the arrow keys, to read each point. */
-export default function ValueChart({ data, name, className = "h-72" }: { data: Point[]; name: string; className?: string }) {
+export default function ValueChart({ data, name, className = "h-72", bold = false }: { data: Point[]; name: string; className?: string; bold?: boolean }) {
   if (data.length < 2) return <p className={`flex items-center text-base text-muted ${className}`}>There is not enough history to draw yet.</p>;
   const values = data.map((d) => d.value);
   const low = Math.min(...values), high = Math.max(...values);
@@ -29,7 +29,7 @@ export default function ValueChart({ data, name, className = "h-72" }: { data: P
             labelStyle={{ color: "var(--muted)" }}
             itemStyle={{ color: "var(--foreground)", fontWeight: 600 }}
           />
-          <Area type="linear" dataKey="value" stroke="var(--brand)" strokeWidth={2} strokeLinejoin="round" fill="var(--brand)" fillOpacity={0.1} animationDuration={900} animationEasing="ease-out" activeDot={{ r: 5, stroke: "var(--surface)", strokeWidth: 2 }} />
+          <Area type="linear" dataKey="value" stroke="var(--brand)" strokeWidth={bold ? 5 : 2} strokeLinecap="round" strokeLinejoin="round" fill="var(--brand)" fillOpacity={0.1} animationDuration={900} animationEasing="ease-out" activeDot={{ r: 5, stroke: "var(--surface)", strokeWidth: 2 }} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
