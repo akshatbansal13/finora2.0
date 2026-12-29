@@ -182,11 +182,11 @@ export function Positions({ positions, onPick }: { positions: Position[]; onPick
         <thead className="text-[0.9375rem] text-muted">
           <tr className="border-b border-line">
             <th scope="col" className="pb-2 text-left font-normal">Stock</th>
-            <th scope="col" className="pb-2 pl-5 text-right font-normal">Number</th>
-            <th scope="col" className="hidden pb-2 pl-5 text-right font-normal sm:table-cell">Paid</th>
-            <th scope="col" className="hidden pb-2 pl-5 text-right font-normal sm:table-cell">Price now</th>
-            <th scope="col" className="pb-2 pl-5 text-right font-normal">Value</th>
-            <th scope="col" className="pb-2 pl-5 text-right font-normal">Gain</th>
+            <th scope="col" className="pb-2 pl-5 text-right font-normal">Quantity</th>
+            <th scope="col" className="hidden pb-2 pl-5 text-right font-normal sm:table-cell">Average price</th>
+            <th scope="col" className="hidden pb-2 pl-5 text-right font-normal sm:table-cell">Current price</th>
+            <th scope="col" className="pb-2 pl-5 text-right font-normal">Current value</th>
+            <th scope="col" className="pb-2 pl-5 text-right font-normal">Net gain</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
