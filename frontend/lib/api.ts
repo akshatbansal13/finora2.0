@@ -52,6 +52,7 @@ export interface Health {
   ai_key: boolean;
   ai_model: string;
   sec_import: boolean;
+  live_prices: boolean;
 }
 
 export interface Portfolio {

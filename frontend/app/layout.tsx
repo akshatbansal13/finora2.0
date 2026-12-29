@@ -18,7 +18,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" className={`${figtree.variable} ${outfit.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full bg-background font-sans text-foreground">
         {/* Runs before the first paint, so a saved dark theme never flashes light and a seen intro never flashes at all. */}
-        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("finora.theme")==="dark")document.documentElement.classList.add("dark");if(localStorage.getItem("finora.intro"))document.documentElement.dataset.intro="seen"}catch{}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `try{let r=document.documentElement,q=matchMedia("(prefers-color-scheme:dark)"),f=()=>r.classList.toggle("dark",r.dataset.theme==="dark"||r.dataset.theme==="system"&&q.matches);r.dataset.theme=localStorage.getItem("finora.theme")||"light";f();q.addEventListener("change",f);if(localStorage.getItem("finora.intro"))document.documentElement.dataset.intro="seen"}catch{}` }} />
         <ClientLayout>{children}</ClientLayout>
       </body>
     </html>
