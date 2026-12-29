@@ -80,10 +80,10 @@ export default function TradingPage() {
       {perf && (
         <Reveal className="panel mt-5">
           <dl className="mb-7 flex flex-wrap gap-x-12 gap-y-4">
-            <Figure name="Cash">{money(perf.cash_balance)}</Figure>
-            <Figure name="Paid for stocks">{money(perf.total_invested)}</Figure>
-            <Figure name="Stocks are worth">{money(perf.total_market_value)}</Figure>
-            <Figure name="Total return" className={tone(perf.total_return_pct)}>{signedPercent(perf.total_return_pct)}</Figure>
+            <Figure name="Cash balance">{money(perf.cash_balance)}</Figure>
+            <Figure name="Amount invested">{money(perf.total_invested)}</Figure>
+            <Figure name="Holdings value">{money(perf.total_market_value)}</Figure>
+            <Figure name="Portfolio return" className={tone(perf.total_return_pct)}>{signedPercent(perf.total_return_pct)}</Figure>
           </dl>
           <Positions positions={perf.diversification} onPick={setTicker} />
         </Reveal>
