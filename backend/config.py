@@ -2,15 +2,11 @@ import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
-    # Database (Postgres in production, a local SQLite file otherwise)
+    # Postgres with the pgvector extension in production, a local SQLite file otherwise
     DATABASE_URL: str = "sqlite:///./finora.db"
 
     # Optional: an in-process cache is used when Redis is unset or unreachable
     REDIS_URL: str | None = None
-
-    # Optional: vectors are stored in backend/data/qdrant when unset
-    QDRANT_URL: str | None = None
-    QDRANT_API_KEY: str | None = None
 
     # OpenRouter serves every LLM call
     OPENROUTER_API_KEY: str | None = None

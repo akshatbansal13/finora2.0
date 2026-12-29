@@ -7,13 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[2]))
 sys.stdout.reconfigure(encoding="utf-8")
-os.environ.update(DATABASE_URL="sqlite:///" + tempfile.mkdtemp().replace("\\", "/") + "/t.db", QDRANT_URL="", REDIS_URL="")
-from qdrant_client import QdrantClient
-import backend.rag.embeddings as store
-
-memory = QdrantClient(":memory:")
-real = store.QdrantClient
-store.QdrantClient = lambda **_: memory
+os.environ.update(DATABASE_URL="sqlite:///" + tempfile.mkdtemp().replace("\\", "/") + "/t.db", REDIS_URL="")
 from backend.database import SessionLocal, migrate
 from backend.rag.ingestion import ingest_pdf
 from backend.rag.retrieval import documents_named_in, search_documents
@@ -35,11 +29,11 @@ def good(q, text):
     return q["kind"] == "text" or (q["label"].lower() in text.lower() and q["year"] in text)
 
 
-search_documents("warm up", [1])
+search_documents(db, "warm up", [1])
 first, top5, times, size, lowest = [], [], [], [], []
 for q in questions:
     began = time.perf_counter()
-    found = search_documents(q["q"], documents_named_in(db, q["q"]))
+    found = search_documents(db, q["q"], documents_named_in(db, q["q"]))
     times.append((time.perf_counter() - began) * 1000)
     hits = [good(q, f["text"]) for f in found]
     first.append(bool(hits and hits[0])); top5.append(any(hits)); size.append(sum(len(f["text"]) for f in found))
@@ -50,4 +44,4 @@ print(json.dumps(dict(n=len(questions), first=round(statistics.mean(first), 3), 
     ms_p50=round(times[len(times) // 2]), ms_p95=round(times[int(len(times) * .95)]), context_chars=round(statistics.mean(size)),
     lowest_correct_scores=[round(s, 1) for s in sorted(lowest)[:6]])))
 for q in ("What is the best pasta recipe?", "Who won the football world cup?", "How do I fix a flat bicycle tyre?", "What is the capital of France?"):
-    print("off-topic", q, [round(f["score"], 1) for f in search_documents(q, [1, 2, 3, 4])])
+    print("off-topic", q, [round(f["score"], 1) for f in search_documents(db, q, [1, 2, 3, 4])])

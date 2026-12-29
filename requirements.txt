@@ -3,7 +3,6 @@ uvicorn
 sqlalchemy
 psycopg2-binary
 redis
-qdrant-client
 python-dotenv
 pydantic
 pydantic-settings

@@ -1,4 +1,7 @@
 export const money = (value: number) => value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+/** Money in the currency a stock trades in. London's GBp is pence, which must not be shown as pounds. */
+export const moneyIn = (value: number, currency: string) =>
+  /^[A-Z]{3}$/.test(currency) ? value.toLocaleString("en-US", { style: "currency", currency }) : `${value.toLocaleString("en-US")} ${currency}`;
 export const signedMoney = (value: number) => (value > 0 ? "+" : "") + money(value);
 export const percent = (value: number, digits = 2) => `${value.toFixed(digits)}%`;
 export const signedPercent = (value: number, digits = 2) => (value > 0 ? "+" : "") + percent(value, digits);

@@ -6,7 +6,7 @@ import { api, API_BASE, type Health } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { PageHead } from "@/components/app/ui";
 
-const STACK = "Next.js, React, TypeScript, Tailwind CSS, Framer Motion, three.js, FastAPI, SQLAlchemy, PostgreSQL, Redis, Qdrant, LangGraph, OpenRouter, Hugging Face and PyPortfolioOpt";
+const STACK = "Next.js, React, TypeScript, Tailwind CSS, Framer Motion, three.js, FastAPI, SQLAlchemy, PostgreSQL with pgvector, Redis, LangGraph, OpenRouter, Hugging Face and PyPortfolioOpt";
 
 const root = () => document.documentElement;
 const watch = (changed: () => void) => {

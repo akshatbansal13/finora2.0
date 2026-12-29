@@ -1,8 +1,29 @@
+import json
 from datetime import datetime, timezone
 from typing import List, Optional
 from sqlalchemy import String, Float, DateTime, ForeignKey, Boolean, Text, JSON, Integer
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.types import UserDefinedType
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
+
+class Vector(UserDefinedType):
+    """A pgvector column, written as [0.1,0.2]."""
+    cache_ok = True
+
+    def get_col_spec(self, **_):
+        return "vector"
+
+    def bind_processor(self, _dialect):
+        return lambda value: None if value is None else str(list(value))
+
+    def result_processor(self, _dialect, _coltype):
+        return lambda value: None if value is None else json.loads(value)
+
+
+WORDS = JSON().with_variant(JSONB, "postgresql")
+EMBEDDING = JSON().with_variant(Vector, "postgresql")
+
 
 class Portfolio(Base):
     __tablename__ = "portfolios"
@@ -91,6 +112,18 @@ class DocumentFact(Base):
     period: Mapped[str] = mapped_column(String(20))
     value: Mapped[float] = mapped_column(Float)
     page: Mapped[int] = mapped_column(Integer)
+
+
+class DocumentChunk(Base):
+    """One searchable passage of a document."""
+    __tablename__ = "document_chunks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("uploaded_documents.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(200))  # vectors from different models cannot be compared
+    payload: Mapped[dict] = mapped_column(JSON)
+    words: Mapped[dict] = mapped_column(WORDS)
+    embedding: Mapped[list[float]] = mapped_column(EMBEDDING)
 
 
 class WatchlistItem(Base):

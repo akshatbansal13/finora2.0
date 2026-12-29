@@ -6,9 +6,9 @@ import fitz
 from sqlalchemy.orm import Session
 
 from backend.errors import AppError
-from backend.models import DocumentFact, UploadedDocument
-from backend.rag.embeddings import delete_vectors, store
-from backend.rag.tables import Table, find_tables, to_number
+from backend.models import DocumentChunk, DocumentFact, UploadedDocument
+from backend.rag.store import prepare
+from backend.rag.tables import Table, find_tables, page_subject, to_number
 
 REPORTS = Path(__file__).parents[1] / "data" / "reports"
 SECTION = re.compile(r"(?:PART\s+[IVX]+|item\s+\d+[A-C]?)\b\.?.{0,100}", re.I)
@@ -42,9 +42,12 @@ def read_pdf(document: fitz.Document, company: str, report_type: str) -> tuple[l
     Numbers make tables hard to search, so a table is found by its title, years and row labels.
     The answer is then read from `text`, which always holds the complete table.
     """
-    chunks, facts, section = [], [], ""
+    chunks, facts, section, subject = [], [], "", ""
     for number, page in enumerate(document, 1):
-        tables = find_tables(page)
+        subject = page_subject(page) or subject  # results often run on to a page with no heading
+        tables = find_tables(page, subject)
+        taken = [line for t in tables for line in t.lines]
+        words = page.get_text("words") if tables else []
         prose = []
         for block in page.get_text("blocks"):
             text = block[4].strip()
@@ -52,7 +55,10 @@ def read_pdf(document: fitz.Document, company: str, report_type: str) -> tuple[l
                 continue
             if SECTION.fullmatch(heading := " ".join(text.split())):
                 section = heading
-            if not any(fitz.Rect(block[:4]).intersects(t.box) for t in tables):
+            if any(fitz.Rect(block[:4]).intersects(t.box) for t in tables):
+                # Keep whatever the tables did not use, such as footnotes and rows that could not be read safely.
+                text = " ".join(w[4] for w in words if w[5] == block[5] and not any(fitz.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) in used for used in taken))
+            if text:
                 prose.append(text)
         source = f"[{company} | {report_type}{f' | {section}' if section else ''} | p.{number}]"
 
@@ -61,18 +67,18 @@ def read_pdf(document: fitz.Document, company: str, report_type: str) -> tuple[l
         for position, table in enumerate(tables):
             title = table.title or section
             parent = f"{source}\nTable: {title}{f' ({table.units})' if table.units else ''}\n{_markdown(table)}"
-            years = [c for c in table.columns if c != "Change"]
+            years = [c for c in table.columns if "change" not in c.lower()]
             for start in range(0, len(table.rows), ROWS_PER_CHUNK):
-                labels = "; ".join(label for label, _ in table.rows[start:start + ROWS_PER_CHUNK])
+                rows = table.rows[start:start + ROWS_PER_CHUNK]
                 chunks.append({
-                    "kind": "table", "page": number, "table": position,
-                    "index": f"{company} {title} {', '.join(years)}: {labels}", "text": parent,
+                    "kind": "table", "page": number, "table": position, "about": f"{company} {title}", "columns": table.columns, "rows": rows,
+                    "index": f"{company} {title} {', '.join(years)}: {'; '.join(label for label, _ in rows)}", "text": parent,
                 })
             for label, values in table.rows:
                 facts += [
                     {"table_title": title[:300], "label": label[:300], "period": period, "value": value, "page": number}
                     for period, raw in zip(table.columns, values)
-                    if period != "Change" and (value := to_number(raw)) is not None
+                    if "change" not in period.lower() and (value := to_number(raw)) is not None
                 ]
     return chunks, facts
 
@@ -85,9 +91,13 @@ def index_document(db: Session, record: UploadedDocument) -> dict:
         pages = len(document)
     if not chunks:
         raise AppError("This PDF has no readable text. Scanned documents need text recognition (OCR) first.")
-    delete_vectors(record.id)
-    db.query(DocumentFact).filter(DocumentFact.document_id == record.id).delete()
-    store([{**c, "document_id": record.id, "company": record.company, "filename": record.filename} for c in chunks])
+    payloads = [{**c, "document_id": record.id, "company": record.company, "filename": record.filename} for c in chunks]
+    document_id = record.id
+    db.commit()  # embedding can take minutes, which is too long to hold a cloud database connection
+    prepared = prepare(document_id, payloads)
+    for table in (DocumentChunk, DocumentFact):
+        db.query(table).filter(table.document_id == document_id).delete()
+    db.add_all(prepared)
     db.add_all(DocumentFact(document_id=record.id, company=record.company, **f) for f in facts)
     record.processed = True
     db.commit()
@@ -121,14 +131,8 @@ def ingest_pdf(file_bytes: bytes, filename: str, company: str, report_type: str,
 
 
 def remove_document(db: Session, record: UploadedDocument) -> None:
-    """Delete a document everywhere: search index, facts, database and disk."""
-    try:
-        delete_vectors(record.id)
-    except Exception:
-        if record.processed:  # keep the record, so the vectors can still be found and deleted later
-            raise
+    """Delete a document, its file, and the passages and facts that cascade with it."""
     path = Path(record.file_path)
-    db.query(DocumentFact).filter(DocumentFact.document_id == record.id).delete()
     db.delete(record)
     db.commit()
     if path.resolve().is_relative_to(REPORTS.resolve()):

@@ -54,10 +54,15 @@ class PaperTradingService:
         db.delete(portfolio)
         db.commit()
 
+    @staticmethod
+    def _rate_used(price: dict) -> dict:
+        return {key: price[key] for key in ("current_price", "native_price", "native_currency", "exchange_rate")}
+
     def buy_stock(self, db: Session, portfolio_id: int, ticker: str, quantity: float) -> dict:
         self._portfolio(db, portfolio_id)
         ticker = clean_ticker(ticker)
-        current_price = market_data.get_stock_price(ticker)["current_price"]
+        price = market_data.get_stock_price(ticker)
+        current_price = price["current_price"]
         try:
             company_name = market_data.get_company_profile(ticker)["company_name"]
         except AppError:
@@ -111,13 +116,15 @@ class PaperTradingService:
         return {
             "transaction_id": transaction.id,
             "total_cost": total_cost,
+            **self._rate_used(price),
             "remaining_balance": portfolio.current_balance
         }
 
     def sell_stock(self, db: Session, portfolio_id: int, ticker: str, quantity: float) -> dict:
         self._portfolio(db, portfolio_id)
         ticker = clean_ticker(ticker)
-        current_price = market_data.get_stock_price(ticker)["current_price"]
+        price = market_data.get_stock_price(ticker)
+        current_price = price["current_price"]
 
         portfolio = self._portfolio(db, portfolio_id, lock=True)
         holding = db.query(Holding).filter(Holding.portfolio_id == portfolio.id, Holding.ticker == ticker).first()
@@ -156,6 +163,7 @@ class PaperTradingService:
         return {
             "transaction_id": transaction.id,
             "total_revenue": total_revenue,
+            **self._rate_used(price),
             "new_balance": portfolio.current_balance
         }
 

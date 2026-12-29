@@ -1,0 +1,279 @@
+FINORA: WHAT CHANGED FROM THE ORIGINAL PROJECT (EXCEPT FRONTEND)
+Date: 28 December 2026
+
+Original version : commit 01da55c
+Current version  : branch finora-upgrade (not pushed to GitHub yet)
+Main change      : commit f3cd832
+Size             : 65 files, about 4,300 lines added and 2,000 removed
+
+
+======================================================================
+1. SUMMARY
+======================================================================
+
+The backend was rebuilt. In the original, every AI report failed. Reports
+now work, document search reads tables properly, prices stream live, and
+portfolio history and risk use real data.
+
+                              ORIGINAL            NOW
+AI reports that succeeded     0%                  Working (few runs so far)
+Time for one report           Failed              13 s (one timed run)
+AI input per report           About 26,000 tokens About 5,300 tokens
+Model calls per click         18 (retries)        6 in tests, about 8 at most
+Right page found first        69%                 96%
+Typical search time           35 ms               529 ms
+Backend startup               45 to 78 s (import) 11.6 s (until ready)
+Automated tests               0                   40, all passing
+
+Please read these with care:
+- The two search tests used different questions (16 easy ones before, 84
+  now), and all the documents were made up for testing.
+- Search is slower because it now runs two searches and a re-ranking step.
+- The original's 26,000 tokens were measured with its reading fault
+  patched, using Gemini. The new figure is from the free Nemotron model.
+- Startup was measured differently: the original figure is loading the code
+  only, the new one is until the server answers.
+- Badly formed model replies are retried, which adds calls.
+- A proper like-for-like comparison is still to be done.
+
+
+======================================================================
+2. AI MODELS
+======================================================================
+
+REMOVED
+- Google Gemini (main model) and Groq (news summaries). Groq had already
+  shut down the model the project used.
+
+ADDED (all through one OpenRouter key)
+- DeepSeek V4.1 Flash     : main model
+- Nemotron 3.5 Super VL   : free backup, used if the main model fails
+- Jev 1.16                : quick yes/no and multiple-choice decisions
+
+ALSO NEW
+- If a model has no credit, the backup takes over automatically.
+- If a reply is not in the expected form, the model is asked to correct it.
+- Clear messages when the key is missing, rejected or out of credit.
+
+
+======================================================================
+3. AI REPORT WORKFLOW
+======================================================================
+
+ORIGINAL
+- Six agents: financial, news, technical, risk, portfolio and report.
+- Gemini's replies were misread, so every agent failed.
+- The "validation" step checked nothing and always passed.
+- The portfolio agent was given a price instead of a portfolio, so it
+  invented position sizes such as $50,000.
+- One failed data source stopped the whole report.
+
+NOW
+  Router -> Gather -> 4 analysts -> Bull and Bear -> Verify -> Decide -> Write
+                                                       |  ^
+                                                       v  |
+                                                      Repair (once)
+
+- Router    : refuses unrelated questions and picks the focus.
+- Gather    : code works out ratios, growth and risk, and gives every fact
+              an ID that the AI must cite.
+- Analysts  : fundamentals, filings, news and market, at the same time.
+- Bull/Bear : one argues for the share, the other against it.
+- Verify    : checks that each source exists, that the numbers are in it,
+              and that it supports the claim.
+- Repair    : one chance to fix a failed claim. After that it is dropped.
+- Decide    : recommendation, confidence and what to watch. Confidence is
+              limited when evidence is missing.
+- Write     : done by code, so nothing unchecked is added at the end.
+
+ALSO NEW
+- Reports list their sources and say what data was missing.
+- Your real holding is used if you choose a portfolio.
+- Reports run in the background and send live progress. If the browser
+  disconnects, it can rejoin the same run.
+- Two identical requests at the same time share one run, which saves money.
+
+
+======================================================================
+4. DOCUMENT SEARCH (RAG)
+======================================================================
+
+READING AND SPLITTING
+  Original : plain text cut into 1,000-character pieces. Tables were broken
+             up and lost their columns.
+  Now      : text is split at whole sentences (about 900 characters), with
+             section and page kept. Tables are detected, searched by title,
+             year and row name, and returned whole. Table numbers are also
+             saved in the database.
+
+SEARCHING
+  Original : meaning search only, top 5 results, always returned.
+  Now      : 1. Limit to the right company
+             2. Meaning search + keyword search (BM25)
+             3. Merge both lists (RRF)
+             4. Re-rank with a local model
+             5. Drop unrelated passages
+             6. Remove repeats (MMR) and keep the best 5
+
+EMBEDDINGS
+  Same free local model (all-MiniLM-L6-v2). A free local re-ranking model
+  was added. Neither uses any credit.
+
+NEW FEATURES
+- Ask questions about documents and get answers with page references.
+- Year-on-year changes are worked out by code, not by the AI.
+- Numbers in an answer that are not in the document are flagged.
+- US annual reports can be imported from the SEC (not tested live yet).
+
+FIXED
+- Results from one company could appear in another company's report.
+- Deleted documents still appeared in search.
+- A failed upload stayed on "Processing" forever.
+- The uploaded file name was used as a path on disk, which was unsafe.
+- Only the file extension was checked. The content must now be a PDF too,
+  and files are limited to 50 MB.
+
+
+======================================================================
+5. MARKET DATA
+======================================================================
+
+NEW
+- Live prices over WebSockets, with normal price requests as a fallback.
+- Company search, and biggest risers and fallers for the US and India.
+- Watchlist with price alert levels saved for each share.
+- Rupee and dollar conversion.
+
+FIXED
+- One failed source no longer stops the others.
+- Errors were sent to the app as if they were successes.
+- An exchange rate is never guessed, because a wrong one misprices trades.
+- Company news and earnings dates were read in an old format and came back
+  empty.
+
+REMOVED
+- The News page's data feed, as requested. Company news is still used
+  inside reports when Yahoo provides it. Yahoo's news service was down
+  during testing.
+
+
+======================================================================
+6. PORTFOLIO AND PAPER TRADING
+======================================================================
+
+NEW
+- Real portfolio history, rebuilt from your trades and past prices.
+- Risk figures such as volatility and largest fall.
+- Backtesting with trading costs, compared against a benchmark. A test
+  confirms that it never uses future prices.
+
+FIXED
+- The "efficient risk" optimisation failed every time.
+- The portfolio is locked during a trade, so two trades cannot spend the
+  same cash. This works on Postgres (Neon). SQLite, the local fallback,
+  ignores this lock.
+- Messages now say why a trade was refused, for example how much cash is
+  missing.
+- Invalid quantities, such as infinity, are refused.
+
+
+======================================================================
+7. DATABASE, SETTINGS AND SAFETY
+======================================================================
+
+DATABASE
+- Versioned updates with Alembic. An existing database is upgraded when the
+  server starts.
+- New tables : document_facts, watchlist_items
+- New columns: ticker on documents; confidence and details on reports
+
+SERVICES ARE NOW OPTIONAL
+- No Postgres : uses a local SQLite file
+- No Redis    : uses memory
+- Document search is stored in the main database (pgvector on Postgres)
+  The Postgres fallback applies when the setting is EMPTY. If an
+  address is set but not reachable, you will get an error. Redis falls back
+  in both cases.
+
+SAFETY
+- Only the local website addresses may call the backend from a browser
+  (before, any website could).
+- All errors use one clear format.
+- /health shows what is configured, without revealing keys.
+
+.ENV CHANGES
+  Removed : GEMINI_API_KEY, GROQ_API_KEY, HUGGINGFACE_API_KEY
+  Added   : OPENROUTER_API_KEY
+            SEC_USER_AGENT (only needed for SEC import)
+
+PACKAGES
+  Removed : langchain, langchain-community, langchain-text-splitters,
+            langchain-google-genai, langchain-groq, groq, yahooquery
+  Added   : alembic, scikit-learn, pytest, httpx, websockets,
+            beautifulsoup4
+
+
+======================================================================
+8. API ADDRESSES
+======================================================================
+
+NEW
+  GET    /health
+  WS     /ws/market                       live prices
+  GET    /market/search
+  GET    /market/movers
+  GET    /market/fx/INR
+  GET    /watchlist/                      also POST, PUT, DELETE /{ticker}
+  GET    /portfolio/{id}/history
+  GET    /portfolio/{id}/risk
+  GET    /portfolio/{id}/backtest
+  POST   /analysis/runs                   start a report
+  GET    /analysis/runs/{id}              follow its progress
+  GET    /analysis/reports/{id}
+  POST   /documents/ask
+  POST   /documents/import
+  GET    /documents/{id}/file
+  GET    /documents/{id}/facts
+
+REMOVED
+  GET    /market/news-hub
+
+
+======================================================================
+9. TESTS AND MEASUREMENTS
+======================================================================
+
+- 40 automated tests in tests/
+- GitHub checks in .github/workflows/ci.yml. They start working after a push.
+- Original measurements in baseline_evals.md and baseline_evals.json
+- Measuring scripts in evals/
+
+
+======================================================================
+10. NOT DONE OR NOT TESTED YET
+======================================================================
+
+NEEDS YOU
+- Add OpenRouter credit and raise the key's $0 limit. DeepSeek and Jev have
+  never run. Until Jev runs, reports check numbers and sources but not
+  whether a source really supports the claim.
+- Check that Neon and Qdrant are active. Neither could be reached, so all
+  testing used temporary local storage.
+- Create a new Redis if you want one. The old address no longer exists.
+
+STILL TO DO
+- Re-index documents uploaded under the old version:
+    python -m backend.rag.reindex
+- Test with real annual reports and the live SEC website.
+- Bring backend startup under 10 s.
+- Full code and security review.
+- Update the README.
+- Final Before vs After comparison.
+
+KNOWN LIMITS
+- There is no login. Do not put this online yet: anyone with the link could
+  see and change every portfolio.
+- Scanned PDFs are refused, because there is no text recognition (OCR).
+- Past prices of foreign shares use today's exchange rate.
+- Live report runs are kept in memory, so use one server process.
+- The free Nemotron model may log what is sent to it.

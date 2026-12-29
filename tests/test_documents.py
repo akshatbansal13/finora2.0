@@ -2,7 +2,7 @@ import fitz
 import pytest
 
 from backend.rag.ingestion import split_text
-from backend.rag.tables import find_tables, to_number
+from backend.rag.tables import find_tables, period_order, to_number
 from backend.services.sec import html_to_pdf
 
 ROWS = [("Net sales:", None), ("Products", ["$ 307,003", "$ 294,866"]), ("Services", ["109,158", "96,169"]), ("Total net sales", ["416,161", "391,035"]), ("Other income/(expense), net", ["(321 )", "269"]), ("Goodwill impairment", ["-", "12"])]
@@ -35,6 +35,61 @@ def test_reads_a_borderless_table():
     assert dict(table.rows)["Net sales: Products"] == ["$307,003", "$294,866"]
     assert dict(table.rows)["Total net sales"] == ["416,161", "391,035"]
     assert len(table.rows) == 5
+
+
+def page_of(*lines):
+    """A page from (y, [(x, text), ...]) lines, in the small print results are published in."""
+    page = fitz.open().new_page()
+    for y, words in lines:
+        for x, text in words:
+            page.insert_text((x, y), text, fontsize=7)
+    return page
+
+
+def test_quarter_and_year_columns_are_kept_apart():
+    xs = (300, 350, 400, 450, 500)
+    table, = find_tables(page_of(
+        (90, [(50, "STATEMENT OF CONSOLIDATED RESULTS")]),
+        (100, [(347, "Quarter ended"), (472, "Year ended")]),
+        (110, [(50, "Particulars"), *zip(xs, ("31-Mar-26", "31-Dec-25", "31-Mar-25", "31-Mar-26", "31-Mar-25"))]),
+        (120, zip(xs, ["(Audited)"] * 5)),
+        (130, [(50, "2. Expenses")]),
+        (140, [(50, "Finance Costs (Refer Note 2)"), *zip(xs, ("1,295.26", "1,363.66", "1,213.21", "5,256.79", "4,702.44"))]),
+        (150, [(50, "Impairment of Goodwill"), *zip(xs[2:], ("(106.00)", "-", "(106.00)"))]),
+        (160, [(50, "Deferred Tax"), *zip(xs, ("(192.60)", "153.231", "(0.25)", "53.73", "482.64"))]),
+    ))
+    assert table.columns == ["Quarter to Mar 2026", "Quarter to Dec 2025", "Quarter to Mar 2025", "Year to Mar 2026", "Year to Mar 2025"]
+    assert table.title == "STATEMENT OF CONSOLIDATED RESULTS"
+    assert table.rows == [  # a gap stays a gap, and the misread row is left out
+        ("Expenses: Finance Costs (Refer Note 2)", ["1,295.26", "1,363.66", "1,213.21", "5,256.79", "4,702.44"]),
+        ("Expenses: Impairment of Goodwill", ["", "", "(106.00)", "-", "(106.00)"]),
+    ]
+
+
+def test_stacked_and_joined_quarter_headings():
+    xs = (250, 310, 370, 430, 490)
+    stacked, = find_tables(page_of(
+        (100, [(50, "Sr. Particulars"), *zip(xs, ("1Q", "4Q", "1Q", "% chg.", "FY26"))]),
+        (112, [(50, "No."), *zip(xs, ("FY27", "FY26", "FY26", "Y-o-Y"))]),
+        (124, [(50, "1"), (60, "Gross Revenue"), *zip(xs, ("90,408", "98,232", "84,171", "7.4", "370,026"))]),
+    ))
+    assert stacked.columns == ["Q1 FY2027", "Q4 FY2026", "Q1 FY2026", "YoY change", "2026"]
+    assert stacked.rows == [("Gross Revenue", ["90,408", "98,232", "84,171", "7.4", "370,026"])]
+    joined, = find_tables(page_of(
+        (100, [(50, "($ in millions)"), *zip(xs, ("Q1-2025", "Q4-2025", "Q1-2026", "YoY"))]),
+        (112, [(50, "Free cash flow"), *zip(xs, ("664", "1,420", "1,444", "117%"))]),
+    ))
+    assert joined.columns == ["Q1 2025", "Q4 2025", "Q1 2026", "YoY change"] and "millions" in joined.units
+
+
+def test_columns_that_cannot_be_told_apart_are_not_read():
+    assert find_tables(page_of((100, [(300, "2025"), (380, "2025")]), (112, [(50, "Revenue"), (300, "10"), (380, "20")]))) == []
+
+
+def test_only_like_periods_are_compared():
+    assert period_order("Q1 2025") < period_order("Q4 2025") < period_order("Q1 2026")
+    kinds = [period_order(p)[0] for p in ("Q1 2026", "Q1 FY2026", "2026", "Quarter to Mar 2026", "Year to Mar 2026")]
+    assert len(set(kinds)) == 5 and period_order("YoY change") is None
 
 
 @pytest.mark.parametrize("text,value", [("$1,204.5", 1204.5), ("(321)", -321), ("-5", -5), ("12.5%", 12.5), ("—", None)])

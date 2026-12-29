@@ -84,7 +84,7 @@ flowchart TD
         direction LR
         DB[("PostgreSQL / SQLite\nRelational Data")]:::data
         Redis[("Redis\nFast API Caching")]:::data
-        Vector[("Qdrant\nDocument Embeddings")]:::data
+        Vector[("pgvector in PostgreSQL\nDocument Embeddings")]:::data
     end
 
     %% 5. AI Orchestration
@@ -139,7 +139,7 @@ flowchart TD
 ### AI & Data Layer
 - **Orchestration:** LangChain & LangGraph
 - **LLMs:** Groq (Llama-3 for fast Market Summaries), Google Gemini (Agentic workflows)
-- **Vector DB:** Qdrant (for RAG embeddings)
+- **Vector search:** pgvector, in the main PostgreSQL database
 - **Data Providers:** yfinance
 
 ---
@@ -150,7 +150,7 @@ flowchart TD
 - Node.js (v18+)
 - Python (3.10+)
 - Redis Server (running locally on port 6379 or via Docker)
-- Qdrant Server (for Document Analysis / RAG)
+- PostgreSQL with the pgvector extension, such as Neon (optional: a local SQLite file is used otherwise)
 
 ### Environment Setup
 1. Clone the repository:

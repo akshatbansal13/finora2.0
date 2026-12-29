@@ -102,6 +102,14 @@ export interface Price {
   day_change_pct: number;
   native_price: number;
   native_currency: string;
+  /** Dollars per one unit of the native currency. */
+  exchange_rate: number;
+}
+
+export interface Company {
+  ticker: string;
+  name: string;
+  exchange: string | null;
 }
 
 export interface CompanyDocument {
@@ -145,6 +153,7 @@ export const api = {
 
   // ── Market ────────────────────────────
   market: {
+    search: (query: string) => fetchApi<Company[]>(`/market/search?q=${seg(query)}`),
     price: (ticker: string) => fetchApi<Price>(`/market/${seg(ticker)}/price`),
     /** `native` keeps the currency the stock trades in; otherwise prices are in US dollars. */
     history: (ticker: string, period = "1mo", interval = "1d", native = false) =>

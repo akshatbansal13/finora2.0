@@ -9,12 +9,10 @@ run = Path(os.environ.get("FINORA_RUN") or tempfile.mkdtemp())
 run.mkdir(parents=True, exist_ok=True)
 os.environ["DATABASE_URL"] = f"sqlite:///{(run / 'app.db').as_posix()}"
 from backend.config import settings
-settings.QDRANT_URL = settings.REDIS_URL = None
-import backend.rag.embeddings as embeddings
+settings.REDIS_URL = None
 import backend.rag.ingestion as ingestion
-from qdrant_client import QdrantClient
-embeddings.QdrantClient = lambda **_: QdrantClient(path=str(run / "qdrant"))
 ingestion.REPORTS = run / "reports"
+print("TEST SERVER: empty throwaway storage, not your real data. For real use: python -m uvicorn backend.main:app", flush=True)
 import uvicorn
 from backend.main import app
 print(f"IMPORT_SECONDS {time.perf_counter() - began:.1f}", flush=True)

@@ -3,29 +3,32 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { api, type Price } from "@/lib/api";
-import { money } from "@/lib/format";
+import { money, moneyIn } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import CompanySearch from "./CompanySearch";
 import { Label, Problem, Rolling } from "./ui";
 
 export interface Quote { ticker: string; price: Price | null; error: string }
 
-/** The latest price, looked up once typing stops. Null while it is on its way. */
+/** The latest price, refreshed every minute. Null while the first one is on its way. */
 export function useQuote(ticker: string): Quote | null {
   const [quote, setQuote] = useState<Quote | null>(null);
   useEffect(() => {
     if (!ticker) return;
     let current = true;
-    const wait = setTimeout(async () => {
+    const load = async () => {
       const res = await api.market.price(ticker);
       if (current) setQuote({ ticker, price: res.success ? res.data : null, error: res.success ? "" : res.message });
-    }, 400);
-    return () => { current = false; clearTimeout(wait); };
+    };
+    void load();
+    const refresh = setInterval(load, 60_000);
+    return () => { current = false; clearInterval(refresh); };
   }, [ticker]);
   return quote?.ticker === ticker ? quote : null;
 }
 
 export default function Ticket({ portfolio, cash, ticker, onTicker, quote, onTraded }: {
-  portfolio: number; cash: number; ticker: string; onTicker: (ticker: string) => void; quote: Quote | null; onTraded: () => void;
+  portfolio: number; cash: number; ticker: string; onTicker?: (ticker: string) => void; quote: Quote | null; onTraded: () => void;
 }) {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("1");
@@ -34,6 +37,7 @@ export default function Ticket({ portfolio, cash, ticker, onTicker, quote, onTra
 
   const quantity = Number(amount);
   const price = quote?.price?.current_price ?? 0;
+  const foreign = quote?.price && quote.price.native_currency !== "USD" ? quote.price : null;
   const total = price * (quantity > 0 ? quantity : 0);
   const short = side === "buy" && total > cash;
 
@@ -60,14 +64,19 @@ export default function Ticket({ portfolio, cash, ticker, onTicker, quote, onTra
           </label>
         ))}
       </fieldset>
-      <div className="grid grid-cols-[1fr_7rem] gap-3">
-        <Label text="Ticker"><input value={ticker} onChange={(e) => onTicker(e.target.value.toUpperCase().trim())} autoComplete="off" spellCheck={false} placeholder="AAPL" className="field" /></Label>
-        <Label text="Quantity"><input type="number" inputMode="decimal" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} className="field tabular-nums" /></Label>
-      </div>
+      {onTicker && <CompanySearch ticker={ticker} onPick={onTicker} />}
+      <Label text="Quantity"><input type="number" inputMode="decimal" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} className="field tabular-nums" /></Label>
       <dl className="space-y-1.5 text-base">
-        <div className="flex justify-between"><dt className="text-muted">Price</dt><dd className="tabular-nums">{price ? money(price) : ticker && !quote ? "Looking up" : "Not available"}</dd></div>
+        {foreign && (
+          <>
+            <div className="flex justify-between gap-4"><dt className="text-muted">Price in {foreign.native_currency}</dt><dd className="tabular-nums">{moneyIn(foreign.native_price, foreign.native_currency)}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-muted">Exchange rate</dt><dd className="tabular-nums">$1 = {moneyIn(1 / foreign.exchange_rate, foreign.native_currency)}</dd></div>
+          </>
+        )}
+        <div className="flex justify-between"><dt className="text-muted">{foreign ? "Price in dollars" : "Price"}</dt><dd className="tabular-nums">{price ? money(price) : ticker && !quote ? "Looking up" : "Not available"}</dd></div>
         <div className="flex justify-between"><dt className="text-muted">Cash</dt><dd className="tabular-nums">{money(cash)}</dd></div>
         <div className="flex items-baseline justify-between pt-1"><dt className="font-medium">Total</dt><dd className="text-2xl font-semibold"><Rolling value={total} format={money} /></dd></div>
+        {foreign && quantity > 0 && <div className="text-right text-muted tabular-nums">{moneyIn(foreign.native_price * quantity, foreign.native_currency)}</div>}
       </dl>
       <button disabled={busy || short || !price || !(quantity > 0)} className="btn w-full">{busy ? "Placing the order" : `${side === "buy" ? "Buy" : "Sell"} ${ticker}`}</button>
       {short && <Problem>This costs {money(total - cash)} more than your cash.</Problem>}

@@ -77,7 +77,7 @@ def query_documents(request: QueryRequest, db: Session = Depends(get_db)) -> dic
     """The passages that best match a question, without an AI answer."""
     return ok([
         {"text": p["text"], "score": p["score"], "metadata": {k: p[k] for k in ("filename", "company", "document_id")} | {"page_number": p["page"]}}
-        for p in search_documents(request.question, _scope(db, request))
+        for p in search_documents(db, request.question, _scope(db, request))
     ])
 
 

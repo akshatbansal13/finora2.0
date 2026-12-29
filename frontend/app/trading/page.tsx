@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { api, type Point } from "@/lib/api";
-import { money, signedPercent, tone } from "@/lib/format";
+import { money, moneyIn, signedPercent, tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Positions, PortfolioSelect, useDetails, usePortfolios } from "@/components/app/parts";
+import CompanySearch from "@/components/app/CompanySearch";
 import Ticket, { useQuote } from "@/components/app/Ticket";
 import { Figure, PageHead, Problem, Reveal, Rolling, Skeleton } from "@/components/app/ui";
 
 const ValueChart = dynamic(() => import("@/components/app/ValueChart"), { ssr: false, loading: () => <Skeleton className="h-80" /> });
-const QUICK = ["AAPL", "MSFT", "NVDA", "TSLA", "GOOGL"];
+const QUICK = ["AAPL", "NVDA", "TSLA", "RELIANCE.NS", "TCS.NS"];
 
 export default function TradingPage() {
   const { list, loading, error, selected, pick } = usePortfolios();
@@ -46,7 +47,8 @@ export default function TradingPage() {
 
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_21rem]">
         <section aria-label="Price" className="panel min-w-0">
-          <div role="group" aria-label="Popular stocks" className="mb-6 flex flex-wrap gap-2">
+          <CompanySearch ticker={ticker} onPick={setTicker} />
+          <div role="group" aria-label="Popular stocks" className="mb-6 mt-3 flex flex-wrap gap-2">
             {QUICK.map((t) => <button key={t} type="button" aria-pressed={t === ticker} onClick={() => setTicker(t)} className={cn("btn-quiet px-3.5", t === ticker && "bg-foreground text-background hover:bg-foreground")}>{t}</button>)}
           </div>
           <h2 className="text-lg text-muted">{ticker || "Type a ticker"}</h2>
@@ -55,7 +57,7 @@ export default function TradingPage() {
               <p className="text-5xl font-semibold tracking-tight sm:text-6xl"><Rolling value={price.current_price} format={money} /></p>
               <p className="mt-2 text-lg tabular-nums">
                 <span className={cn("font-semibold", tone(price.day_change_pct))}>{signedPercent(price.day_change_pct)}</span> <span className="text-muted">on the day</span>
-                {price.native_currency !== "USD" && <span className="ml-4 text-muted">{price.native_price.toLocaleString("en-US", { style: "currency", currency: price.native_currency })}</span>}
+                {price.native_currency !== "USD" && <span className="ml-4 text-muted">{moneyIn(price.native_price, price.native_currency)}</span>}
               </p>
             </>
           ) : ticker && !quote ? <><Skeleton className="mt-1 h-14 w-60 max-w-full" /><Skeleton className="mt-3 h-6 w-36" /></> : null}
@@ -65,7 +67,7 @@ export default function TradingPage() {
 
         <section aria-label="Order" className="panel lg:sticky lg:top-6">
           {selected && perf ? (
-            <Ticket key={selected.id} portfolio={selected.id} cash={perf.cash_balance} ticker={ticker} onTicker={setTicker} quote={quote} onTraded={reload} />
+            <Ticket key={selected.id} portfolio={selected.id} cash={perf.cash_balance} ticker={ticker} quote={quote} onTraded={reload} />
           ) : !loading && !selected ? (
             <>
               <p className="mb-5 text-muted">You need a practice portfolio before you can trade.</p>

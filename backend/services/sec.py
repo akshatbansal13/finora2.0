@@ -59,13 +59,14 @@ def html_to_pdf(html: str) -> bytes:
             paragraph(node.get_text(" ", strip=True))
             continue
         for row in node.find_all("tr"):
-            cells = []
-            for cell in (c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])):
+            texts = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
+            cells = [""] if texts and not texts[0] else []  # keeps a row of years over its figures, not over the labels
+            for cell in texts:
                 if cells and (cell in (")", "%", ")%") or cells[-1] in ("$", "(", "$(")):
                     cells[-1] += cell  # filings put the currency sign and closing bracket in cells of their own
                 elif cell:
                     cells.append(cell)
-            if cells:
+            if any(cells):
                 line(cells)
         y += 6
     return pdf.tobytes()

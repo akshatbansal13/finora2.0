@@ -90,7 +90,7 @@ def _execute(run: Run) -> None:
             passages = []
             try:
                 # No score limit: these filings are all about this company, and a broad question scores low against every passage.
-                passages = search_documents(question or FILING_QUERY, documents_for(db, ticker, company), min_score=float("-inf"))
+                passages = search_documents(db, question or FILING_QUERY, documents_for(db, ticker, company), min_score=float("-inf"))
             except Exception as e:
                 print(f"Document search failed: {e!r}")
                 data["missing"].append("uploaded documents")
@@ -143,7 +143,7 @@ class Answer(BaseModel):
 
 def answer_question(db, question: str, document_ids: list[int]) -> dict:
     """Answer from uploaded documents, with page references."""
-    passages = search_documents(question, document_ids)
+    passages = search_documents(db, question, document_ids)
     if not passages:
         return {"found": False, "answer": "Nothing in the uploaded documents covers that.", "citations": [], "unverified": []}
     computed = computed_changes(db, question, passages)

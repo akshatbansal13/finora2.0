@@ -19,7 +19,11 @@ def test_buy_and_sell_keep_the_books_balanced(client, portfolio):
 
 
 def test_foreign_shares_are_bought_in_dollars(client, portfolio):
-    assert trade(client, "buy", portfolio, "INFY.NS", 10).json()["data"]["total_cost"] == 100
+    bought = trade(client, "buy", portfolio, "INFY.NS", 10).json()
+    assert bought["data"]["total_cost"] == 100
+    assert bought["message"] == "Bought 10 INFY.NS at $10.00 each (1,000.00 INR, $1 = 100.00 INR)."
+    assert trade(client, "sell", portfolio, "INFY.NS", 10).json()["message"].startswith("Sold 10 INFY.NS at $10.00 each (1,000.00 INR")
+    assert trade(client, "buy", portfolio, "AAPL", 1).json()["message"] == "Bought 1 AAPL at $100.00 each."
 
 
 @pytest.mark.parametrize("side,ticker,quantity,status,message", [
