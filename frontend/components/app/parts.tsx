@@ -91,14 +91,14 @@ function useMonth(tickers: string) {
 }
 
 /** Where the money is: one block of colour for each stock, as wide as its part of the portfolio, and one for cash. */
-export function Blocks({ perf, onPick }: { perf: Performance; onPick?: (ticker: string) => void }) {
+export function Blocks({ perf }: { perf: Performance }) {
   const sorted = [...perf.diversification].sort((a, b) => b.market_value - a.market_value);
   const shown = sorted.slice(0, WIDE), others = sorted.slice(WIDE);
   const lines = useMonth(shown.map((p) => p.ticker).join(","));
   const drawn = shown.flatMap((p) => lines[p.ticker] ?? []);
   const low = Math.min(...drawn), high = Math.max(...drawn); // one scale, so the lines can be compared
   const share = (value: number) => (perf.current_portfolio_value > 0 ? (value / perf.current_portfolio_value) * 100 : 0);
-  const block = "relative min-h-16 min-w-0 basis-0 overflow-hidden text-left xl:min-h-0 xl:min-w-32";
+  const block = "relative min-h-16 min-w-0 basis-0 overflow-hidden xl:min-h-0 xl:min-w-32";
   const top = "absolute inset-y-0 left-4 flex flex-col justify-center whitespace-nowrap font-semibold leading-tight tabular-nums xl:inset-y-4 xl:justify-start xl:text-lg";
   const bottom = "absolute inset-y-0 right-4 flex flex-col justify-center whitespace-nowrap text-right font-semibold leading-tight tabular-nums xl:inset-y-4 xl:left-4 xl:right-auto xl:justify-end xl:text-left";
   const grow = (value: number, i: number) => ({ initial: { flexGrow: 0 }, whileInView: { flexGrow: Math.max(share(value), 0.01) }, viewport: { once: true }, transition: { duration: 0.9, delay: i * 0.08, ease: [0.22, 1, 0.36, 1] as const } });
@@ -111,21 +111,17 @@ export function Blocks({ perf, onPick }: { perf: Performance; onPick?: (ticker: 
     <div className="flex min-h-[26rem] flex-col gap-0.5 overflow-hidden rounded-2xl xl:h-[22rem] xl:min-h-0 xl:flex-row">
       {shown.map((p, i) => {
         const line = lines[p.ticker];
-        const inside = (
-          <>
+        return (
+          <motion.div key={p.ticker} style={{ backgroundColor: `var(--c${i + 1})`, color: i ? "#050505" : "var(--action-ink)" }} className={block} {...grow(p.market_value, i)}>
             {line && (
               <motion.svg aria-hidden initial={{ clipPath: "inset(-20px 100% -20px 0)" }} animate={{ clipPath: "inset(-20px 0% -20px 0)" }} transition={{ duration: 1.1, delay: 0.3 + i * 0.08 }} viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-y-3 left-[40%] h-[calc(100%-1.5rem)] w-[24%] overflow-visible xl:inset-x-0 xl:top-[36%] xl:h-[28%] xl:w-full">
                 <path d={line.map((v, n) => `${n ? "L" : "M"}${((n / (line.length - 1)) * 100).toFixed(1)} ${(((high - v) / (high - low || 1)) * 100).toFixed(1)}`).join("")} fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
               </motion.svg>
             )}
-            <span className={top}><span>{p.ticker.split(".")[0]}</span><span>{money(p.market_value)}</span></span>
-            <span className={bottom}><span className="xl:text-3xl xl:tracking-tight">{percent(share(p.market_value), 1)}</span><span>{signedPercent(p.return_pct, 1)} return</span></span>
-          </>
+            <p className={top}><span>{p.ticker.split(".")[0]}</span><span>{money(p.market_value)}</span></p>
+            <p className={bottom}><span className="xl:text-3xl xl:tracking-tight">{percent(share(p.market_value), 1)}</span><span>{signedPercent(p.return_pct, 1)} return</span></p>
+          </motion.div>
         );
-        const look = { style: { backgroundColor: `var(--c${i + 1})`, color: i ? "#050505" : "var(--action-ink)" }, className: block, ...grow(p.market_value, i) };
-        return onPick
-          ? <motion.button key={p.ticker} type="button" aria-label={`Trade ${p.ticker}, ${percent(share(p.market_value), 1)} of this portfolio`} onClick={() => onPick(p.ticker)} {...look} className={cn(block, "transition-[filter] hover:brightness-110 focus-visible:-outline-offset-4 focus-visible:outline-current")}>{inside}</motion.button>
-          : <motion.div key={p.ticker} {...look}>{inside}</motion.div>;
       })}
       {rest.map((r, i) => (
         <motion.div key={r.name} className={cn(block, "bg-raised")} {...grow(r.value, shown.length + i)}>
@@ -134,6 +130,45 @@ export function Blocks({ perf, onPick }: { perf: Performance; onPick?: (ticker: 
         </motion.div>
       ))}
     </div>
+  );
+}
+
+/** Every holding as a large row, with its gain or loss as a bar to the right or left of a shared zero line. */
+export function Holdings({ positions, picked, onPick }: { positions: Position[]; picked: string; onPick: (ticker: string) => void }) {
+  if (!positions.length) return <p className="text-xl text-muted">Nothing here yet. Type a ticker in the trade form to buy your first stock.</p>;
+  const most = Math.max(...positions.map((p) => Math.abs(p.profit_loss))) || 1;
+  return (
+    <ul className="border-t border-line">
+      {[...positions].sort((a, b) => b.profit_loss - a.profit_loss).map((p, i) => (
+        <li key={p.ticker} className="border-b border-line">
+          <button type="button" aria-label={`Trade ${p.ticker}`} aria-describedby={`holding-${p.ticker}`} aria-pressed={p.ticker === picked} onClick={() => onPick(p.ticker)} className={cn("block w-full px-3 py-6 text-left transition-colors focus-visible:-outline-offset-2", p.ticker === picked ? "bg-surface" : "hover:bg-surface")}>
+            <span id={`holding-${p.ticker}`} className="block">
+              <span className="flex items-start justify-between gap-5">
+                <span className="min-w-0">
+                  <span className="as-h2 block text-4xl font-semibold leading-none tracking-[-0.045em] sm:text-5xl">{p.ticker.split(".")[0]}</span>
+                  <span className="mt-2 block truncate text-muted">{p.company}</span>
+                </span>
+                <span className="shrink-0 text-right tabular-nums">
+                  <span className="block text-2xl font-semibold leading-none tracking-tight sm:text-3xl">{money(p.market_value)}</span>
+                  <span className={cn("mt-2 block font-semibold", tone(p.profit_loss))}>{signedMoney(p.profit_loss)} ({signedPercent(p.return_pct)})</span>
+                </span>
+              </span>
+              <span aria-hidden className="relative mt-5 block h-3">
+                <span className="absolute -inset-y-1 left-1/2 w-px bg-muted" />
+                <motion.span
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 0.8, delay: i * 0.06, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ width: `${(Math.abs(p.profit_loss) / most) * 50}%` }}
+                  className={cn("absolute inset-y-0", p.profit_loss < 0 ? "right-1/2 origin-right bg-down" : "left-1/2 origin-left bg-up")}
+                />
+              </span>
+              <span className="mt-3 block text-[0.9375rem] tabular-nums text-muted">{p.quantity.toLocaleString("en-US")} bought at {money(p.average_buy_price)}, now {money(p.current_price)}</span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

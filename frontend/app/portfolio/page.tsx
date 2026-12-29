@@ -1,16 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import { api } from "@/lib/api";
-import { money, signedMoney, signedPercent, tone } from "@/lib/format";
+import { money, signedMoney, signedPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { BigValue, Blocks, Positions, TradeList, useDetails, usePortfolios } from "@/components/app/parts";
+import { Holdings, TradeList, useDetails, usePortfolios } from "@/components/app/parts";
 import Ticket, { useQuote } from "@/components/app/Ticket";
-import { Figure, Label, PageHead, Problem, Reveal, Skeleton } from "@/components/app/ui";
+import { Label, PageHead, Problem, Reveal, Rolling, Skeleton } from "@/components/app/ui";
 
-const ValueChart = dynamic(() => import("@/components/app/ValueChart"), { ssr: false, loading: () => <Skeleton className="h-64" /> });
+/** Each portfolio keeps its own colour. */
+const fill = (id: number) => ({ backgroundColor: `var(--c${(id % 5) + 1})`, color: id % 5 ? "#050505" : "var(--action-ink)" });
 
 export default function PortfolioPage() {
   const { list, loading, error, selected, pick, reload } = usePortfolios();
@@ -29,7 +29,7 @@ export default function PortfolioPage() {
 
   function tradeThis(next: string) {
     setTicker(next);
-    document.getElementById("trade")?.scrollIntoView({ block: "center" });
+    document.getElementById("trade")?.scrollIntoView({ block: "nearest" });
   }
 
   const perf = details?.perf;
@@ -50,16 +50,11 @@ export default function PortfolioPage() {
 
       <Problem>{error || problem || detailError}</Problem>
 
-      {list.length > 0 && (
-        <div role="group" aria-label="Choose a portfolio" className="mb-14 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {list.map((p, n) => {
-            const on = p.id === selected?.id, color = n % 5;
-            return (
-              <button key={p.id} type="button" aria-pressed={on} onClick={() => pick(p.id)} style={on ? { backgroundColor: `var(--c${color + 1})`, color: color ? "#050505" : "var(--action-ink)" } : undefined} className={cn("flex min-h-36 min-w-0 flex-col justify-between rounded-2xl p-5 text-left transition-colors duration-300", !on && "bg-surface hover:bg-raised")}>
-                <span className="line-clamp-2 text-3xl font-semibold leading-[1.05] tracking-[-0.03em] [overflow-wrap:anywhere]">{p.name}</span>
-                <span className="mt-4 text-lg tabular-nums">{money(p.current_balance)} in cash</span>
-              </button>
-            );
+      {list.length > 1 && (
+        <div role="group" aria-label="Choose a portfolio" className="mb-4 flex flex-wrap gap-2">
+          {list.map((p) => {
+            const on = p.id === selected?.id;
+            return <button key={p.id} type="button" aria-pressed={on} onClick={() => pick(p.id)} style={on ? fill(p.id) : undefined} className={cn("btn-quiet max-w-full text-lg", on && "font-semibold")}><span className="truncate">{p.name}</span></button>;
           })}
         </div>
       )}
@@ -68,43 +63,47 @@ export default function PortfolioPage() {
 
       {selected && perf && (
         <motion.div key={selected.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
-          <section aria-label={`${selected.name} value`}>
-            {selected.description && <p className="mb-3 text-xl text-muted">{selected.description}</p>}
-            <BigValue value={perf.current_portfolio_value} />
-            <p className={cn("mt-4 text-3xl font-semibold tabular-nums tracking-tight", tone(perf.total_profit_loss))}>{signedMoney(perf.total_profit_loss)} <span className="ml-1 text-xl font-medium">{signedPercent(perf.total_return_pct)}</span></p>
+          <section aria-label={selected.name} style={fill(selected.id)} className="flex min-h-72 flex-col justify-between gap-12 rounded-2xl p-5 sm:p-8">
+            <div>
+              <h2 className="as-h2 line-clamp-3 text-5xl font-semibold leading-[0.95] tracking-[-0.045em] [overflow-wrap:anywhere] sm:text-7xl">{selected.name}</h2>
+              {selected.description && <p className="mt-4 max-w-[34em] text-xl">{selected.description}</p>}
+            </div>
+            <dl className="grid grid-cols-2 gap-x-8 gap-y-5 xl:grid-cols-4">
+              <Fact name="Worth now"><Rolling value={perf.current_portfolio_value} format={money} /></Fact>
+              <Fact name="Since you started">{signedMoney(perf.total_profit_loss)} <span className="text-lg">{signedPercent(perf.total_return_pct)}</span></Fact>
+              <Fact name="Started with">{money(selected.initial_balance)}</Fact>
+              <Fact name="Cash left"><Rolling value={perf.cash_balance} format={money} /></Fact>
+            </dl>
           </section>
 
-          <div className="mt-12"><Blocks perf={perf} onPick={tradeThis} /></div>
-          {!!perf.diversification.length && <p className="mt-3 text-muted">Choose a stock to trade it. Lines show its price over the past month.</p>}
-
-          <div className="mt-16 grid items-start gap-x-10 gap-y-12 lg:grid-cols-[1fr_21rem]">
-            <div className="min-w-0">
-              <h2 className="as-h2 mb-6 text-4xl font-semibold">Since you started</h2>
-              <ValueChart bold data={details.curve} name="Portfolio value" className="h-72" />
-              <dl className="mt-7 flex flex-wrap gap-x-10 gap-y-4">
-                <Figure name="Started with">{money(selected.initial_balance)}</Figure>
-                <Figure name="Paid for stocks">{money(perf.total_invested)}</Figure>
-                <Figure name="Cash left">{money(perf.cash_balance)}</Figure>
-              </dl>
-            </div>
-            <section aria-labelledby="trade" className="panel">
-              <h2 id="trade" className="as-h2 mb-5 text-3xl font-semibold">Trade</h2>
+          <div className="mt-14 grid items-start gap-x-10 gap-y-14 lg:grid-cols-[1fr_21rem]">
+            <section aria-labelledby="holdings" className="min-w-0">
+              <h2 id="holdings" className="as-h2 mb-6 text-4xl font-semibold">Best to worst</h2>
+              <Holdings positions={perf.diversification} picked={ticker} onPick={tradeThis} />
+            </section>
+            <section id="trade" aria-label="Trade" className="panel scroll-my-6 lg:sticky lg:top-6">
+              <h2 className="as-h2 mb-5 text-3xl font-semibold">Trade</h2>
               <Ticket key={selected.id} portfolio={selected.id} cash={perf.cash_balance} ticker={ticker} onTicker={setTicker} quote={quote} onTraded={() => { reloadDetails(); void reload(); }} />
             </section>
           </div>
 
           <Reveal className="mt-20">
-            <h2 className="as-h2 mb-6 text-4xl font-semibold">Holdings</h2>
-            <Positions positions={perf.diversification} onPick={tradeThis} />
-          </Reveal>
-          <Reveal className="mt-20">
-            <h2 className="as-h2 mb-6 text-4xl font-semibold">Latest trades</h2>
-            <TradeList trades={details.trades.slice(0, 10)} />
+            <h2 className="as-h2 mb-6 text-4xl font-semibold">Every trade</h2>
+            <TradeList trades={details.trades} />
           </Reveal>
           <button type="button" onClick={remove} className="mt-14 min-h-11 rounded text-base font-medium text-down underline-offset-4 hover:underline">Delete this portfolio</button>
         </motion.div>
       )}
     </>
+  );
+}
+
+function Fact({ name, children }: { name: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt>{name}</dt>
+      <dd className="mt-0.5 text-xl font-semibold tabular-nums tracking-tight [overflow-wrap:anywhere] sm:text-3xl">{children}</dd>
+    </div>
   );
 }
 
