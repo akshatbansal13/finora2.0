@@ -53,7 +53,7 @@ class PortfolioOptimizationService:
         ef = EfficientFrontier(mu, S)
         if mu.max() <= 0:
             raise AppError("None of these holdings had a positive return last year, so Max Sharpe has no answer. Try Min Volatility.")
-        ef.max_sharpe(risk_free_rate=min(0.02, mu.max() / 2))
+        ef.max_sharpe(risk_free_rate=0)  # the rate every other ratio on the page is measured with
         return self._clean_weights(ef), self._get_metrics(ef)
 
     def optimize_min_volatility(self, mu: pd.Series, S: pd.DataFrame) -> tuple:
