@@ -57,6 +57,7 @@ export default function TradingPage() {
               <p className="text-5xl font-semibold tracking-tight sm:text-6xl"><Rolling value={price.current_price} format={money} /></p>
               <p className="mt-2 text-lg tabular-nums">
                 <span className={cn("font-semibold", tone(price.day_change_pct))}>{signedPercent(price.day_change_pct)}</span> <span className="text-muted">on the day</span>
+                {quote.live && <span className="ml-4 font-medium">Live</span>}
                 {price.native_currency !== "USD" && <span className="ml-4 text-muted">{moneyIn(price.native_price, price.native_currency)}</span>}
               </p>
             </>

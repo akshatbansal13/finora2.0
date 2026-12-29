@@ -1,6 +1,8 @@
 import math
 import re
+import threading
 import time
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import wraps
@@ -57,14 +59,41 @@ def cached(name: str, ttl: int):
     return decorate
 
 
+PRICE_SECONDS = 60
+_rate_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+_rate_retry_at: dict[str, float] = {}
+_refreshing: set[str] = set()
+_background = ThreadPoolExecutor(max_workers=8, thread_name_prefix="prices")
+
+
+def _history(ticker: yf.Ticker, **options):
+    """Prices from Yahoo. Its connections sometimes hang, and a second try is far quicker than waiting."""
+    history = ticker.history(timeout=4, **options)
+    return ticker.history(timeout=10, **options) if history.empty else history
+
+
+def is_old(price: Dict[str, Any]) -> bool:
+    return time.time() - datetime.fromisoformat(price["as_of"]).timestamp() > PRICE_SECONDS
+
+
 class MarketDataService:
-    @cached("fx", 3600)
     def get_usd_rate(self, currency: str) -> float:
+        with _rate_locks[currency]:  # stocks loading together would each fetch the same rate
+            if time.monotonic() < _rate_retry_at.get(currency, 0):  # or each wait through the same failure
+                raise Unavailable(f"No exchange rate available for {currency}.")
+            try:
+                return self._usd_rate(currency)
+            except AppError:
+                _rate_retry_at[currency] = time.monotonic() + 5
+                raise
+
+    @cached("fx", 3600)
+    def _usd_rate(self, currency: str) -> float:
         """Dollars per one unit of `currency`. Raises rather than guessing, since a wrong rate misprices trades."""
         main = SUBUNITS.get(currency, currency)
         rate = 1.0
         if main != "USD":
-            history = yf.Ticker(f"{main}USD=X").history(period="5d")["Close"].dropna()
+            history = _history(yf.Ticker(f"{main}USD=X"), period="5d")["Close"].dropna()
             if history.empty:
                 raise Unavailable(f"No exchange rate available for {main}.")
             rate = float(history.iloc[-1])
@@ -89,11 +118,11 @@ class MarketDataService:
             "exchange": info.get("exchange"),
         }
 
-    @cached("price:v6", 60)
+    @cached("price:v6", PRICE_SECONDS)
     def get_stock_price(self, ticker: str) -> Dict[str, Any]:
         """Latest price in US dollars, with the native price alongside."""
         t = yf.Ticker(ticker)
-        history = t.history(period="5d").dropna(subset=["Close"])
+        history = _history(t, period="5d").dropna(subset=["Close"])
         if history.empty:
             raise NotFound(f"No price data found for {ticker}.")
         meta = t.history_metadata or {}
@@ -108,7 +137,7 @@ class MarketDataService:
         latest = history.iloc[-1]
         close = float(latest["Close"])
         previous = float(history.iloc[-2]["Close"]) if len(history) > 1 else float(latest["Open"])
-        return {
+        price = {
             "current_price": close * rate,
             "open": float(latest["Open"]) * rate,
             "previous_close": previous * rate,
@@ -123,22 +152,40 @@ class MarketDataService:
             "exchange_rate": rate,
             "as_of": datetime.now(timezone.utc).isoformat(),
         }
+        cache.put(f"last_price:{ticker}", price, DAY)
+        return price
 
-    def get_prices(self, tickers: List[str]) -> Dict[str, Dict[str, Any]]:
-        """Latest price for each ticker, leaving out any that cannot be fetched."""
+    def _refresh(self, ticker: str) -> None:
+        try:
+            self.get_stock_price(ticker)
+        except AppError:
+            pass  # the last known price stays on screen
+        finally:
+            _refreshing.discard(ticker)
+
+    def get_prices(self, tickers: List[str], wait: bool = True) -> Dict[str, Dict[str, Any]]:
+        """Latest price for each ticker, leaving out any that cannot be fetched.
+
+        Without `wait`, a price from the past day is returned at once and refreshed in the background if it `is_old`.
+        """
         def fetch(ticker):
+            if not wait and (known := cache.get(f"last_price:{ticker}")):
+                if is_old(known) and ticker not in _refreshing:
+                    _refreshing.add(ticker)
+                    _background.submit(self._refresh, ticker)
+                return ticker, known
             try:
                 return ticker, self.get_stock_price(ticker)
             except AppError:
                 return ticker, None
 
-        with ThreadPoolExecutor(max_workers=8) as executor:
+        with ThreadPoolExecutor(max_workers=16) as executor:
             return {ticker: price for ticker, price in executor.map(fetch, set(tickers)) if price}
 
     @cached("history:v3", 900)
     def get_historical_data(self, ticker: str, period: str = "1mo", interval: str = "1d", native: bool = False) -> List[Dict[str, Any]]:
         t = yf.Ticker(ticker)
-        history = t.history(period=period, interval=interval).dropna(subset=["Close"])
+        history = _history(t, period=period, interval=interval).dropna(subset=["Close"])
         if history.empty:
             raise NotFound(f"No price history found for {ticker}.")
         # shortcut: past prices use today's exchange rate, fetch the rate's own history if currency moves matter

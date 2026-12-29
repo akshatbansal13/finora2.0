@@ -72,6 +72,10 @@ export interface Position {
   profit_loss: number;
   return_pct: number;
   weight_pct: number;
+  /** When the price was fetched, in seconds. */
+  price_time: number | null;
+  /** When the trading day of that price is over. A later trade belongs to a new day. */
+  session_end: number | null;
 }
 
 export interface Performance {
@@ -83,6 +87,8 @@ export interface Performance {
   total_return_pct: number;
   day_change: number;
   day_change_pct: number;
+  /** Some prices are being updated, so newer figures are moments away. */
+  refreshing: boolean;
   diversification: Position[];
 }
 
@@ -104,6 +110,7 @@ export interface Price {
   native_currency: string;
   /** Dollars per one unit of the native currency. */
   exchange_rate: number;
+  as_of: string;
 }
 
 export interface Company {

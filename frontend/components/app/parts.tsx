@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 import { api, type Performance, type Portfolio, type Position, type Trade } from "@/lib/api";
 import { day, money, percent, signedMoney, signedPercent, time, tone } from "@/lib/format";
+import { atLivePrices, isNewDay, useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { Rolling } from "./ui";
 
@@ -22,22 +23,38 @@ export function usePortfolios() {
 
 export interface Details { id: number; perf: Performance; trades: Trade[] }
 
-/** Value and trades of one portfolio. `reload` keeps the old figures on screen until the new ones arrive. */
+/** Value and trades of one portfolio, kept at live prices. `reload` keeps the old figures on screen until the new ones arrive. */
 export function useDetails(id: number | undefined) {
   const [details, setDetails] = useState<Details | null>(null);
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
+  const [asked, setAsked] = useState({ id, retries: 0 }); // a new object for every answer, so the next request is always planned
   useEffect(() => {
     if (id === undefined) return;
     let current = true;
     Promise.all([api.portfolio.performance(id), api.trading.history(id)]).then(([perf, trades]) => {
       if (!current) return;
       setError(perf.success ? (trades.success ? "" : trades.message) : perf.message);
-      if (perf.success) setDetails({ id, perf: perf.data, trades: trades.success ? trades.data : [] });
+      if (perf.success) setDetails((old) => ({ id, perf: perf.data, trades: trades.success ? trades.data : old?.id === id ? old.trades : [] }));
+      const again = !perf.success || !trades.success || perf.data.refreshing;
+      setAsked((old) => ({ id, retries: again ? (old.id === id ? old.retries : 0) + 1 : 0 }));
     });
     return () => { current = false; };
   }, [id, version]);
-  return { details: details?.id === id ? details : null, error, reload: () => setVersion((v) => v + 1) };
+  // Last known prices come first, so ask again once newer ones are in. The slow repeat catches a new trading day.
+  useEffect(() => {
+    const again = setTimeout(() => setVersion((v) => v + 1), asked.retries ? Math.min(300_000, 2_000 * 2 ** asked.retries) : 300_000);
+    return () => clearTimeout(again);
+  }, [asked]);
+  const ticks = useLive(details?.perf.diversification.map((p) => p.ticker) ?? []);
+  const newDay = !!details?.perf.diversification.some((p) => isNewDay(p, ticks[p.ticker]));
+  useEffect(() => {
+    if (!newDay) return;
+    const now = setTimeout(() => setVersion((v) => v + 1));
+    return () => clearTimeout(now);
+  }, [newDay]);
+  const live = useMemo(() => details && { ...details, perf: atLivePrices(details.perf, ticks) }, [details, ticks]);
+  return { details: live?.id === id ? live : null, error, reload: () => setVersion((v) => v + 1) };
 }
 
 export function PortfolioSelect({ list, value, onPick }: { list: Portfolio[]; value: number | undefined; onPick: (id: number) => void }) {

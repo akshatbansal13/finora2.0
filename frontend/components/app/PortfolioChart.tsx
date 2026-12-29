@@ -26,20 +26,21 @@ function Tag({ viewBox, text, color }: { viewBox?: { x: number; y: number; width
 /** Portfolio value the way a trading platform draws it: a range to pick, a scale on the right, and a crosshair. */
 export default function PortfolioChart({ id, value }: { id: number; value: number }) {
   const [span, setSpan] = useState<Span>("1m");
-  const [loaded, setLoaded] = useState<{ span: Span; points: Point[]; error: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ span: Span; points: Point[]; error: string; now: string } | null>(null);
+  const [opened] = useState(value);
   const [at, setAt] = useState<number | null>(null);
 
   useEffect(() => {
     let current = true;
     void api.portfolio.history(id, span).then((res) => {
-      // The line ends at the live value, so it always agrees with the figure above it.
-      if (current) setLoaded({ span, points: res.success ? [...res.data, { date: new Date().toISOString(), value }] : [], error: res.success ? "" : res.message });
+      if (current) setLoaded({ span, points: res.success ? res.data : [], error: res.success ? "" : res.message, now: new Date().toISOString() });
     });
     return () => { current = false; };
-  }, [id, span, value]);
+  }, [id, span]);
 
   // The place in the list is the x value, so nights and weekends leave no gaps.
-  const points = (loaded?.points ?? []).map((p, i) => ({ ...p, i }));
+  // The line ends at the live value, so it always agrees with the figure above it.
+  const points = (loaded?.points.length ? [...loaded.points, { date: loaded.now, value }] : []).map((p, i) => ({ ...p, i }));
   const first = points[0], last = points[points.length - 1];
   const shown = (at !== null && points[at]) || last;
   const change = shown ? shown.value - first.value : 0;
@@ -88,7 +89,7 @@ export default function PortfolioChart({ id, value }: { id: number; value: numbe
               <YAxis orientation="right" domain={[steps[0], steps[4]]} ticks={steps} tick={tick} tickLine={false} axisLine={{ stroke: "var(--line)" }} width={AXIS} tickFormatter={scale} />
               <Tooltip content={() => null} cursor={{ stroke: "var(--muted)", strokeDasharray: "4 4" }} isAnimationActive={false} />
               <ReferenceLine y={first.value} stroke="var(--muted)" strokeDasharray="2 5" />
-              <Area type="linear" dataKey="value" stroke={color} strokeWidth={2} strokeLinejoin="round" fill="url(#under)" animationDuration={600} activeDot={{ r: 5, fill: color, stroke: "var(--background)", strokeWidth: 2 }} />
+              <Area type="linear" dataKey="value" stroke={color} strokeWidth={2} strokeLinejoin="round" fill="url(#under)" isAnimationActive={value === opened} animationDuration={600} activeDot={{ r: 5, fill: color, stroke: "var(--background)", strokeWidth: 2 }} />
               <ReferenceLine y={last.value} stroke={color} strokeDasharray="4 4" label={<Tag text={scale(last.value)} color={color} />} />
               {at !== null && <ReferenceLine y={shown.value} stroke="var(--muted)" strokeDasharray="4 4" label={<Tag text={scale(shown.value)} color="var(--foreground)" />} />}
             </AreaChart>

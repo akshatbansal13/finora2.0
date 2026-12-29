@@ -45,7 +45,7 @@ def offline(monkeypatch, tmp_path):
             raise NotFound(f"No price data found for {ticker}.")
         native, rate, currency = PRICES[ticker]
         return {"current_price": native * rate, "previous_close": native * rate * 0.99, "day_change_pct": 1.0, "session_date": pd.Timestamp.now("UTC").normalize().isoformat(), "native_price": native,
-                "native_currency": currency, "exchange_rate": rate, "market_state": "OPEN"}
+                "native_currency": currency, "exchange_rate": rate, "market_state": "OPEN", "as_of": pd.Timestamp.now("UTC").isoformat()}
 
     monkeypatch.setattr(MarketDataService, "get_stock_price", price)
     monkeypatch.setattr(MarketDataService, "get_company_profile", lambda self, t: {"company_name": f"{t} Inc.", "currency": "USD", "sector": "Technology", "industry": "Devices", "market_cap": 1e12})

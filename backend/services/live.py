@@ -2,11 +2,13 @@
 import asyncio
 import json
 import time
+from datetime import datetime
 
 import websockets
 import yfinance as yf
 from fastapi import WebSocket
 
+from backend.errors import AppError
 from backend.services.market_data import TICKER, market_data
 
 UPSTREAM = "wss://streamer.finance.yahoo.com/?version=2"
@@ -53,6 +55,15 @@ class LiveHub:
             "ticks": [self.last[s] for s in self.clients.get(client, ()) if s in self.last],
         })
         await self._subscribe_upstream()
+        # Prices left from an earlier visit were sent above. Newer ones follow with the next broadcast.
+        await self._fetch({s for s in self.clients.get(client, ()) if self.last.get(s, {"time": 0})["time"] < time.time() - POLL_AFTER})
+
+    def freshest(self, price: dict, symbol: str) -> dict:
+        """`price`, or the streamed one if that is newer, so an order fills at what the reader sees."""
+        tick = self.last.get(symbol)
+        if not tick or not tick["live"] or tick["time"] <= datetime.fromisoformat(price["as_of"]).timestamp():
+            return price
+        return {**price, "current_price": tick["price"] * price["exchange_rate"], "native_price": tick["price"]}
 
     async def _subscribe_upstream(self) -> None:
         if self._socket and self.symbols:
@@ -84,9 +95,10 @@ class LiveHub:
                     tick = self._decoder._decode_message(json.loads(message).get("message", ""))
                     known = self.last.get(tick.get("id"))
                     # The first price also carries the currency and exchange rate, so wait for it.
-                    if known and tick.get("price"):
+                    # Prices outside regular hours are left out, as they are everywhere else in the app.
+                    if known and tick.get("price") and str(tick.get("market_hours")) in ("1", "REGULAR_MARKET"):
                         change = tick.get("change_percent", known["change_pct"])
-                        self._update(tick["id"], float(tick["price"]), float(change), known["currency"], known["exchange_rate"], "OPEN" if str(tick.get("market_hours")) in ("1", "REGULAR_MARKET") else known["market"], True)
+                        self._update(tick["id"], float(tick["price"]), float(change), known["currency"], known["exchange_rate"], "OPEN", True)
             except websockets.ConnectionClosed:
                 pass
             finally:
@@ -109,6 +121,20 @@ class LiveHub:
             await self._subscribe_upstream()
             cutoff = time.time() - POLL_AFTER
             await self._fetch({s for s in self.symbols if self.last.get(s, {"time": 0})["time"] < cutoff})
+            await self._update_rates()
+
+    async def _update_rates(self) -> None:
+        """The stream carries no exchange rates, so a stock that trades all day would keep its first one."""
+        for currency in {self.last[s]["currency"] for s in self.symbols if s in self.last}:
+            try:
+                rate = await asyncio.to_thread(market_data.get_usd_rate, currency)
+            except AppError:
+                continue
+            for symbol in self.symbols & self.last.keys():
+                tick = self.last[symbol]
+                if tick["currency"] == currency and tick["exchange_rate"] != rate:
+                    self.last[symbol] = {**tick, "exchange_rate": rate, "price_usd": tick["price"] * rate}
+                    self.changed.add(symbol)
 
     async def _send(self, client: WebSocket, message: dict) -> None:
         try:

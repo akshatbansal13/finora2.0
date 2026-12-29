@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { api, type Price } from "@/lib/api";
 import { money, moneyIn } from "@/lib/format";
+import { useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import CompanySearch from "./CompanySearch";
 import { Label, Problem, Rolling } from "./ui";
 
-export interface Quote { ticker: string; price: Price | null; error: string }
+export interface Quote { ticker: string; price: Price | null; error: string; live?: boolean }
 
-/** The latest price, refreshed every minute. Null while the first one is on its way. */
+/** The latest price, live while the market is open and refreshed every minute otherwise. Null while the first one is on its way. */
 export function useQuote(ticker: string): Quote | null {
   const [quote, setQuote] = useState<Quote | null>(null);
   useEffect(() => {
@@ -24,7 +25,10 @@ export function useQuote(ticker: string): Quote | null {
     const refresh = setInterval(load, 60_000);
     return () => { current = false; clearInterval(refresh); };
   }, [ticker]);
-  return quote?.ticker === ticker ? quote : null;
+  const tick = useLive(ticker ? [ticker] : [])[ticker];
+  if (quote?.ticker !== ticker) return null;
+  if (!quote.price || !tick?.live || tick.time <= Date.parse(quote.price.as_of) / 1000) return quote;
+  return { ...quote, live: true, price: { ...quote.price, current_price: tick.price_usd, native_price: tick.price, exchange_rate: tick.exchange_rate, day_change_pct: tick.change_pct } };
 }
 
 export default function Ticket({ portfolio, cash, ticker, onTicker, quote, onTraded }: {

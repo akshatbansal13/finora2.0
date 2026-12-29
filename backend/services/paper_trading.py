@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 from backend.models import Portfolio, Holding, Transaction
 from backend.schemas import PortfolioCreate, PortfolioResponse, HoldingResponse, TransactionResponse
 from backend.errors import AppError, NotFound
-from backend.services.market_data import clean_ticker, market_data
+from backend.services.live import hub
+from backend.services.market_data import clean_ticker, is_old, market_data
 
 def day_change(holdings: list[Holding], recent: list[Transaction], prices: dict[str, dict]) -> float:
     """Gain or loss of the latest trading day. A stock bought that day counts from what was paid, not from the close before."""
@@ -61,7 +62,7 @@ class PaperTradingService:
     def buy_stock(self, db: Session, portfolio_id: int, ticker: str, quantity: float) -> dict:
         self._portfolio(db, portfolio_id)
         ticker = clean_ticker(ticker)
-        price = market_data.get_stock_price(ticker)
+        price = hub.freshest(market_data.get_stock_price(ticker), ticker)
         current_price = price["current_price"]
         try:
             company_name = market_data.get_company_profile(ticker)["company_name"]
@@ -123,7 +124,7 @@ class PaperTradingService:
     def sell_stock(self, db: Session, portfolio_id: int, ticker: str, quantity: float) -> dict:
         self._portfolio(db, portfolio_id)
         ticker = clean_ticker(ticker)
-        price = market_data.get_stock_price(ticker)
+        price = hub.freshest(market_data.get_stock_price(ticker), ticker)
         current_price = price["current_price"]
 
         portfolio = self._portfolio(db, portfolio_id, lock=True)
@@ -198,7 +199,7 @@ class PaperTradingService:
         recent = db.query(Transaction).filter(
             Transaction.portfolio_id == portfolio_id, Transaction.transaction_date >= datetime.now(timezone.utc) - timedelta(days=14)
         ).all()
-        prices = market_data.get_prices([h.ticker for h in holdings] + [t.ticker for t in recent])
+        prices = market_data.get_prices([h.ticker for h in holdings] + [t.ticker for t in recent], wait=False)
         change = day_change(holdings, recent, prices)
 
         for holding in holdings:
@@ -218,6 +219,8 @@ class PaperTradingService:
                 "market_value": market_value,
                 "day_change_pct": price["day_change_pct"] if price else None,
                 "exchange_rate": price["exchange_rate"] if price else None,
+                "price_time": datetime.fromisoformat(price["as_of"]).timestamp() if price else None,
+                "session_end": datetime.fromisoformat(price["session_date"]).timestamp() + 86400 if price else None,
                 "profit_loss": market_value - holding.invested_amount,
                 "return_pct": ((market_value - holding.invested_amount) / holding.invested_amount * 100) if holding.invested_amount > 0 else 0
             })
@@ -240,5 +243,6 @@ class PaperTradingService:
             "day_change": change,
             "day_change_pct": change / (current_value - change) * 100 if current_value != change else 0,
             "number_of_holdings": len(holdings),
+            "refreshing": any(h.ticker not in prices for h in holdings) or any(map(is_old, prices.values())),  # ask again shortly
             "diversification": allocation
         }
