@@ -12,7 +12,7 @@ const PAGES = [
   ["/trading", "Trade"],
   ["/optimization", "Rebalance"],
   ["/reports", "Research"],
-  ["/documents", "Filings"],
+  ["/documents", "Upload doc"],
   ["/settings", "Settings"],
 ] as const;
 

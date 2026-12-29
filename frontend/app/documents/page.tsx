@@ -58,7 +58,7 @@ export default function DocumentsPage() {
 
   return (
     <>
-      <PageHead title="Filings" />
+      <PageHead title="Upload doc" />
       <form onSubmit={upload} className="panel grid gap-5 lg:grid-cols-[1.3fr_1fr] lg:gap-8">
         <label
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
